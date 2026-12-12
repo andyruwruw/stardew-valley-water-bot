@@ -152,5 +152,21 @@ public class ModEntry : Mod
             getValue: () => _config.RedoPathOnRefill,
             setValue: value => _config.RedoPathOnRefill = value
         );
+
+        api.AddBoolOption(
+            mod: ModManifest,
+            name: () => Helper.Translation.Get("config.water_pet_bowl.name"),
+            tooltip: () => Helper.Translation.Get("config.water_pet_bowl.desc"),
+            getValue: () => _config.WaterPetBowl,
+            setValue: value => _config.WaterPetBowl = value
+        );
+
+        api.AddBoolOption(
+            mod: ModManifest,
+            name: () => Helper.Translation.Get("config.return_to_start.name"),
+            tooltip: () => Helper.Translation.Get("config.return_to_start.desc"),
+            getValue: () => _config.ReturnToStart,
+            setValue: value => _config.ReturnToStart = value
+        );
     }
 }

@@ -28,7 +28,9 @@ internal sealed class WateringBot
         /// <summary>Farmer is walking toward a water source to refill the can.</summary>
         Refilling,
         /// <summary>Refill animation is playing; waiting for the tick delay to elapse.</summary>
-        WaitingAfterRefill
+        WaitingAfterRefill,
+        /// <summary>All work is done; farmer is walking back to where the bot was started.</summary>
+        ReturningHome
     }
 
     private readonly IModHelper _helper;
@@ -44,6 +46,9 @@ internal sealed class WateringBot
     private int _currentActionIndex;
     private WateringAction? _refillAction;
     private int _startTick;
+    private Point _startTile;
+    private bool _bowlDone;
+    private bool _finishing;
 
     /// <summary>Whether the bot is currently running (any state other than Idle).</summary>
     public bool IsActive => _state != BotState.Idle;
@@ -68,47 +73,62 @@ internal sealed class WateringBot
     /// <summary>
     /// Start the watering bot from the player's current position.
     /// Scans the map for crops, groups them, plans an optimal route, and begins
-    /// walking to the first watering position. Does nothing if no crops need watering.
+    /// walking to the first watering position. Does nothing if no crops or pet bowls need watering.
     /// </summary>
     public void Start()
+    {
+        _startTile = Game1.player.TilePoint;
+        Begin(resumed: false);
+    }
+
+    /// <summary>
+    /// Plan the route from the player's current position and begin executing it.
+    /// </summary>
+    /// <param name="resumed">True when replanning mid-run (after a refill), which keeps the start tile and
+    /// continues to the finish sequence instead of silently idling when nothing is left to water.</param>
+    private void Begin(bool resumed)
     {
         var location = Game1.currentLocation;
         var player = Game1.player;
 
+        _bowlDone = false;
+        _finishing = false;
         _grid.Load(location);
 
-        if (_grid.CropTiles.Count == 0)
-        {
-            Logger.Debug("WateringBot: no crops need watering.");
-            return;
-        }
-
-        var groups = _config.UseSmallGrouping
-            ? CropGrouper.GroupByMinimalCover(_grid.CropTiles, _grid)
-            : CropGrouper.GroupByAdjacency(_grid.CropTiles, _grid);
-
-        if (groups.Count == 0)
-        {
-            Logger.Debug("WateringBot: no groups produced.");
-            return;
-        }
+        var groups = _grid.CropTiles.Count == 0
+            ? new List<CropGroup>()
+            : _config.UseSmallGrouping
+                ? CropGrouper.GroupByMinimalCover(_grid.CropTiles, _grid)
+                : CropGrouper.GroupByAdjacency(_grid.CropTiles, _grid);
 
         _groupRoute = RoutePlanner.OrderGroups(groups, player.TilePoint);
         _currentGroupIndex = 0;
-
-        _currentActions = RoutePlanner.PlanWateringPath(_groupRoute[0], player.TilePoint, _grid);
+        _currentActions = _groupRoute.Count > 0
+            ? RoutePlanner.PlanWateringPath(_groupRoute[0], player.TilePoint, _grid)
+            : new List<WateringAction>();
         _currentActionIndex = 0;
 
-        if (_currentActions.Count == 0)
+        bool bowlPending = _config.WaterPetBowl && PetBowlFinder.FindUnwateredBowls(location).Count > 0;
+
+        if (_groupRoute.Count == 0 && !bowlPending && !resumed)
         {
-            Logger.Debug("WateringBot: first group produced no actions.");
+            Logger.Debug("WateringBot: nothing needs watering.");
             return;
         }
 
         _state = BotState.Walking;
         _startTick = Game1.ticks;
-        ShowMessage("process.start", HUDMessage.newQuest_type);
-        Logger.Info("WateringBot: started.");
+        if (!resumed)
+        {
+            ShowMessage("process.start", HUDMessage.newQuest_type);
+            Logger.Info("WateringBot: started.");
+        }
+
+        if (_currentActions.Count == 0)
+        {
+            AdvanceToNextGroup();
+            return;
+        }
 
         if (GetWateringCan() is WateringCan can && can.WaterLeft <= 0)
         {
@@ -158,7 +178,7 @@ internal sealed class WateringBot
         }
 
         // Drive the mover each tick when walking
-        if (_state is BotState.Walking or BotState.Refilling)
+        if (_state is BotState.Walking or BotState.Refilling or BotState.ReturningHome)
         {
             _mover.Update();
 
@@ -211,6 +231,12 @@ internal sealed class WateringBot
         if (_state == BotState.Refilling)
         {
             PerformRefill();
+            return;
+        }
+
+        if (_state == BotState.ReturningHome)
+        {
+            Finish();
             return;
         }
 
@@ -275,7 +301,7 @@ internal sealed class WateringBot
 
     /// <summary>
     /// Advance to the next crop group in the route. Plans a new watering path for it.
-    /// If all groups are done, optionally refills and then ends the bot session.
+    /// If all groups are done, runs the finish sequence.
     /// </summary>
     private void AdvanceToNextGroup()
     {
@@ -283,17 +309,7 @@ internal sealed class WateringBot
 
         if (_currentGroupIndex >= _groupRoute.Count)
         {
-            if (_config.RefillOnFinish && ShouldRefill())
-            {
-                BeginRefill();
-                return;
-            }
-
-            _state = BotState.Idle;
-            _mover.Stop();
-            WateringAnimator.ResetFarmerState(Game1.player);
-            ShowMessage("process.end", HUDMessage.achievement_type);
-            Logger.Info("WateringBot: finished watering all crops.");
+            RunFinishSequence();
             return;
         }
 
@@ -313,6 +329,76 @@ internal sealed class WateringBot
             // Empty group (all tiles unreachable) — skip to next
             AdvanceToNextGroup();
         }
+    }
+
+    /// <summary>
+    /// Run the steps after all crop groups are done, in order: water pet bowls,
+    /// refill on finish, return to the start tile, then end the session.
+    /// Each step re-enters this method (via <see cref="AdvanceToNextGroup"/> or
+    /// <see cref="AfterRefill"/>) when it completes.
+    /// </summary>
+    private void RunFinishSequence()
+    {
+        if (_config.WaterPetBowl && !_bowlDone)
+        {
+            _bowlDone = true;
+            var bowls = PetBowlFinder.FindUnwateredBowls(Game1.currentLocation);
+            var actions = PetBowlFinder.PlanBowlActions(bowls, Game1.player.TilePoint, _grid);
+
+            if (actions.Count > 0)
+            {
+                _currentActions = actions;
+                _currentActionIndex = 0;
+                _state = BotState.Walking;
+                WalkToCurrentAction();
+                return;
+            }
+        }
+
+        if (_config.RefillOnFinish && !_finishing && ShouldRefill())
+        {
+            _finishing = true;
+            BeginRefill();
+            return;
+        }
+
+        ReturnToStart();
+    }
+
+    /// <summary>
+    /// Walk the farmer back to the tile where the bot was started, if
+    /// <see cref="ModConfig.ReturnToStart"/> is enabled, then end the session.
+    /// </summary>
+    private void ReturnToStart()
+    {
+        if (!_config.ReturnToStart || Game1.player.TilePoint == _startTile)
+        {
+            Finish();
+            return;
+        }
+
+        _state = BotState.ReturningHome;
+        ModEntry.BotIsWalking = true;
+        WateringAnimator.ResetFarmerState(Game1.player);
+        _mover.StartPath(_startTile, Game1.currentLocation, OnArrived,
+            onPathFailed: () =>
+            {
+                ModEntry.BotIsWalking = false;
+                Logger.Warn("WateringBot: can't reach start position.");
+                Finish();
+            });
+    }
+
+    /// <summary>
+    /// End the bot session after all work is complete.
+    /// </summary>
+    private void Finish()
+    {
+        _state = BotState.Idle;
+        _mover.Stop();
+        WateringAnimator.ResetFarmerState(Game1.player);
+        ShowMessage("process.end", HUDMessage.achievement_type);
+        Logger.Info("WateringBot: finished watering.");
     }
 
     /// <summary>
@@ -366,17 +452,21 @@ internal sealed class WateringBot
     }
 
     /// <summary>
-    /// Called after the refill animation completes. Either recalculates the entire
-    /// route (if <see cref="ModConfig.RedoPathOnRefill"/> is enabled) or resumes
-    /// the current path from where it left off.
+    /// Called after the refill animation completes. A refill-on-finish continues to
+    /// <see cref="ReturnToStart"/>; otherwise either recalculates the entire route
+    /// (if <see cref="ModConfig.RedoPathOnRefill"/> is enabled) or resumes the current
+    /// path from where it left off.
     /// </summary>
     private void AfterRefill()
     {
-        if (_config.RedoPathOnRefill)
+        if (_finishing)
+        {
+            ReturnToStart();
+        }
+        else if (_config.RedoPathOnRefill)
         {
             Logger.Debug("WateringBot: recalculating route after refill.");
-            _state = BotState.Idle;
-            Start();
+            Begin(resumed: true);
         }
         else
         {

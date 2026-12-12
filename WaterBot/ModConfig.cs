@@ -17,6 +17,12 @@ internal sealed class ModConfig
     /// <summary>Whether to recalculate the full route after refilling instead of resuming.</summary>
     public bool RedoPathOnRefill { get; set; } = false;
 
+    /// <summary>Whether to also water unwatered pet bowls after the crops.</summary>
+    public bool WaterPetBowl { get; set; } = true;
+
+    /// <summary>Whether to walk back to the starting tile once everything is done.</summary>
+    public bool ReturnToStart { get; set; } = false;
+
     /// <summary>
     /// Reset all properties to their default values in place.
     /// Used by the GMCM reset callback to avoid replacing the object reference,
@@ -28,5 +34,7 @@ internal sealed class ModConfig
         RefillOnFinish = false;
         RefillIfLower = 95;
         RedoPathOnRefill = false;
+        WaterPetBowl = true;
+        ReturnToStart = false;
     }
 }

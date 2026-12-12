@@ -11,5 +11,9 @@
   "config.refill_if_lower.name": "Refill if lower",
   "config.refill_if_lower.desc": "On refill after completion, it only refills if remaining percentage is less",
   "config.redo_path_on_refill.name": "Redo path on refill",
-  "config.redo_path_on_refill.desc": "When refilling the pathfinding is calculated again"
+  "config.redo_path_on_refill.desc": "When refilling the pathfinding is calculated again",
+  "config.water_pet_bowl.name": "Water pet bowl",
+  "config.water_pet_bowl.desc": "After the crops, also fill any empty pet bowls",
+  "config.return_to_start.name": "Return to start",
+  "config.return_to_start.desc": "Walk back to where you started once watering is done"
 }

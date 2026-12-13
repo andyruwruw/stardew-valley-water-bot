@@ -35,6 +35,9 @@ internal sealed class WateringBot
         ReturningHome
     }
 
+    /// <summary>Game time (1:50 AM) after which the bot stops, ten minutes before the 2 AM pass-out.</summary>
+    private const int LateNightCutoff = 2550;
+
     private readonly IModHelper _helper;
     private readonly ModConfig _config;
     private readonly FarmerMover _mover = new();
@@ -158,18 +161,13 @@ internal sealed class WateringBot
     {
         if (!IsActive) return;
 
-        IsWalking = false;
-        _state = BotState.Idle;
-        _mover.Stop();
-        WateringAnimator.ResetFarmerState(_farmer);
-        ShowMessage("process.interrupt", HUDMessage.error_type);
-        Logger.Info("WateringBot: stopped by user.");
+        StopInternal("WateringBot: stopped by user.", "process.interrupt");
     }
 
     /// <summary>
     /// Main tick handler. Drives the state machine on the main thread each game tick.
     /// Updates the farmer mover when walking, counts down animation delays, and
-    /// performs safety checks (world ready, tool equipped).
+    /// performs safety checks (world ready, tool equipped, no event or menu, not too late).
     /// </summary>
     public void Update()
     {
@@ -178,13 +176,31 @@ internal sealed class WateringBot
 
         if (!Context.IsWorldReady)
         {
-            ForceStop();
+            StopInternal("WateringBot: world unloaded, stopping.");
             return;
         }
 
         if (_farmer.CurrentTool is not WateringCan)
         {
-            ForceStop("WateringBot: tool changed, stopping.");
+            StopInternal("WateringBot: tool changed, stopping.", level: Logger.LevelWarn);
+            return;
+        }
+
+        if (Game1.eventUp)
+        {
+            StopInternal("WateringBot: event started, stopping.", "process.event", restoreMovement: false);
+            return;
+        }
+
+        if (Game1.activeClickableMenu != null)
+        {
+            StopInternal("WateringBot: menu opened, stopping.", "process.menu", restoreMovement: false);
+            return;
+        }
+
+        if (Game1.timeOfDay >= LateNightCutoff)
+        {
+            StopInternal("WateringBot: too late, stopping.", "process.late");
             return;
         }
 
@@ -216,7 +232,7 @@ internal sealed class WateringBot
     public void HandleWarped()
     {
         if (IsActive)
-            ForceStop("WateringBot: player warped, stopping.");
+            StopInternal("WateringBot: player warped, stopping.", level: Logger.LevelWarn);
     }
 
     /// <summary>
@@ -257,11 +273,7 @@ internal sealed class WateringBot
 
         if (_farmer.Stamina <= 2f)
         {
-            _state = BotState.Idle;
-            _mover.Stop();
-            WateringAnimator.ResetFarmerState(_farmer);
-            ShowMessage("process.exhausted", HUDMessage.error_type);
-            Logger.Info("WateringBot: exhausted.");
+            StopInternal("WateringBot: exhausted.", "process.exhausted");
             return;
         }
 
@@ -396,11 +408,7 @@ internal sealed class WateringBot
     /// </summary>
     private void Finish()
     {
-        _state = BotState.Idle;
-        _mover.Stop();
-        WateringAnimator.ResetFarmerState(_farmer);
-        ShowMessage("process.end", HUDMessage.achievement_type);
-        Logger.Info("WateringBot: finished watering.");
+        StopInternal("WateringBot: finished watering.", "process.end", HUDMessage.achievement_type);
     }
 
     /// <summary>
@@ -414,10 +422,7 @@ internal sealed class WateringBot
 
         if (_refillAction == null)
         {
-            _state = BotState.Idle;
-            _mover.Stop();
-            ShowMessage("process.waterless", HUDMessage.error_type);
-            Logger.Warn("WateringBot: no water source found.");
+            StopInternal("WateringBot: no water source found.", "process.waterless", level: Logger.LevelWarn);
             return;
         }
 
@@ -425,14 +430,8 @@ internal sealed class WateringBot
         IsWalking = true;
         WateringAnimator.ResetFarmerState(_farmer);
         _mover.StartPath(_farmer, _refillAction.StandPosition, _farmer.currentLocation, OnArrived,
-            onPathFailed: () =>
-            {
-                IsWalking = false;
-                _state = BotState.Idle;
-                _mover.Stop();
-                ShowMessage("process.waterless", HUDMessage.error_type);
-                Logger.Warn("WateringBot: can't reach water source.");
-            });
+            onPathFailed: () => StopInternal(
+                "WateringBot: can't reach water source.", "process.waterless", level: Logger.LevelWarn));
     }
 
     /// <summary>
@@ -461,6 +460,13 @@ internal sealed class WateringBot
     /// </summary>
     private void AfterRefill()
     {
+        // Without this, a refill that didn't take would loop walk, refill, walk, refill forever.
+        if (GetWateringCan() is not WateringCan can || can.WaterLeft <= 0)
+        {
+            StopInternal("WateringBot: refill did not fill the can.", "process.waterless", level: Logger.LevelWarn);
+            return;
+        }
+
         if (_finishing)
         {
             ReturnToStart();
@@ -506,6 +512,7 @@ internal sealed class WateringBot
     {
         IsWalking = false;
         Logger.Warn("WateringBot: path failed, skipping to next action.");
+        _grid.Invalidate(_currentActions[_currentActionIndex].StandPosition);
         _currentActionIndex++;
         if (_currentActionIndex < _currentActions.Count)
         {
@@ -570,18 +577,31 @@ internal sealed class WateringBot
     }
 
     /// <summary>
-    /// Force-stop the bot from an internal safety check (warp, tool change, world unloaded).
-    /// Does not show a user-facing message — only logs if a message is provided.
+    /// The single way the bot stops: clears the walking flag, goes Idle, stops the mover,
+    /// resets the farmer's tool state, then shows an optional HUD message and logs.
     /// </summary>
-    /// <param name="logMessage">Optional warning message to log, or null for silent stop.</param>
-    private void ForceStop(string? logMessage = null)
+    /// <param name="logMessage">Message to log.</param>
+    /// <param name="hudKey">Optional i18n key for a HUD banner, or null for a silent stop.</param>
+    /// <param name="hudType">HUD message type controlling the banner style.</param>
+    /// <param name="restoreMovement">False when the game owns movement (events, menus), so the
+    /// bot clears its own path without halting or unfreezing the farmer.</param>
+    /// <param name="level">Log level, one of the <see cref="Logger"/> level constants.</param>
+    private void StopInternal(
+        string logMessage,
+        string? hudKey = null,
+        int hudType = HUDMessage.error_type,
+        bool restoreMovement = true,
+        int level = Logger.LevelInfo)
     {
         IsWalking = false;
         _state = BotState.Idle;
-        _mover.Stop();
-        WateringAnimator.ResetFarmerState(_farmer);
-        if (logMessage != null)
-            Logger.Warn(logMessage);
+        _mover.Stop(halt: restoreMovement);
+        WateringAnimator.ResetFarmerState(_farmer, restoreMovement);
+
+        if (hudKey != null)
+            ShowMessage(hudKey, hudType);
+
+        Logger.Log(logMessage, level);
     }
 
     /// <summary>

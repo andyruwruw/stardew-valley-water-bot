@@ -29,7 +29,7 @@ internal static class RoutePlanner
 
             foreach (int i in remaining)
             {
-                int dist = ManhattanDistance(current, groups[i].Centroid);
+                int dist = GridMath.ManhattanDistance(current, groups[i].Centroid);
                 if (dist < nearestDist)
                 {
                     nearestDist = dist;
@@ -191,10 +191,5 @@ internal static class RoutePlanner
             if (!visited.Contains(neighbor.Position) && group.Contains(neighbor.Position))
                 stack.Push(neighbor);
         }
-    }
-
-    private static int ManhattanDistance(Point a, Point b)
-    {
-        return Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
     }
 }

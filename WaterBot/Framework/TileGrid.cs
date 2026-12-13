@@ -5,32 +5,13 @@ using WaterBot.Framework.Models;
 namespace WaterBot.Framework;
 
 /// <summary>
-/// Scans a game location for crop tiles and provides tile queries for pathfinding algorithms.
-///
-/// Coordinate convention: all (x, y) parameters and Point values use standard
-/// game coordinates where x = column and y = row. No coordinate swapping anywhere.
+/// The bot's planning grid for one run: scans a location for crops that need watering
+/// and pre-queries their neighborhoods for standing position selection.
 /// </summary>
-internal sealed class TileGrid : ITileGrid
+internal sealed class TileGrid : LocationTileGrid
 {
-    private static readonly Point[] OrthogonalOffsets = { new(0, -1), new(0, 1), new(-1, 0), new(1, 0) };
-    private static readonly Point[] DiagonalOffsets = { new(-1, -1), new(1, -1), new(-1, 1), new(1, 1) };
-    private static readonly Point[] AllOffsets =
-    {
-        new(0, -1), new(0, 1), new(-1, 0), new(1, 0),
-        new(-1, -1), new(1, -1), new(-1, 1), new(1, 1)
-    };
-
-    private readonly Dictionary<Point, TileInfo> _tiles = new();
     private readonly List<TileInfo> _cropTiles = new();
     private readonly HashSet<Point> _cropPositions = new();
-    private GameLocation _location = null!;
-    private Farmer _farmer = null!;
-
-    /// <summary>Map width in tiles (columns).</summary>
-    public int Width { get; private set; }
-
-    /// <summary>Map height in tiles (rows).</summary>
-    public int Height { get; private set; }
 
     /// <summary>All tiles that have an unwatered crop, each listed once. Populated by <see cref="Load"/>.</summary>
     public IReadOnlyList<TileInfo> CropTiles => _cropTiles;
@@ -41,14 +22,9 @@ internal sealed class TileGrid : ITileGrid
     /// </summary>
     public void Load(GameLocation location, Farmer farmer)
     {
-        _location = location;
-        _farmer = farmer;
-        _tiles.Clear();
+        Bind(location, farmer);
         _cropTiles.Clear();
         _cropPositions.Clear();
-
-        Width = location.map.Layers[0].LayerWidth;
-        Height = location.map.Layers[0].LayerHeight;
 
         // Pass 1: find all crop tiles in tilled ground and garden pots (not all W×H tiles)
         foreach (var (position, hoeDirt) in HoeDirtLookup.EnumerateHoeDirt(location))
@@ -56,106 +32,25 @@ internal sealed class TileGrid : ITileGrid
             if (!HoeDirtLookup.NeedsWatering(hoeDirt) || !_cropPositions.Add(position))
                 continue;
 
-            _cropTiles.Add(GetOrCreateTile(position.X, position.Y));
+            _cropTiles.Add(GetOrQuery(position.X, position.Y));
         }
 
         // Pass 2: scan the 8 neighbors of every crop tile so algorithms have
         // passability/water-source data for standing position selection
         foreach (var cropTile in _cropTiles)
         {
-            foreach (var offset in AllOffsets)
+            foreach (var offset in GridMath.AllOffsets)
             {
                 int nx = cropTile.X + offset.X;
                 int ny = cropTile.Y + offset.Y;
                 if (IsInBounds(nx, ny))
-                    GetOrCreateTile(nx, ny);
+                    GetOrQuery(nx, ny);
             }
         }
 
-        Logger.Debug($"TileGrid loaded: {CropTiles.Count} crop tiles, {_tiles.Count} total tiles scanned (map is {Width}x{Height}).");
+        Logger.Debug($"TileGrid loaded: {CropTiles.Count} crop tiles, {CachedTileCount} total tiles scanned (map is {Width}x{Height}).");
     }
 
-    /// <summary>Whether a tile position is within map bounds.</summary>
-    public bool IsInBounds(int x, int y) => x >= 0 && x < Width && y >= 0 && y < Height;
-
-    /// <summary>Get a previously scanned tile, or null if not in the grid.</summary>
-    public TileInfo? GetTile(Point position) => _tiles.GetValueOrDefault(position);
-
-    /// <summary>
-    /// Get a tile from the grid, or query the game API and cache it if not yet scanned.
-    /// Use this for algorithms (like BFS) that may expand beyond the initial crop neighborhood.
-    /// </summary>
-    public TileInfo GetOrQuery(int x, int y)
-    {
-        var key = new Point(x, y);
-        if (_tiles.TryGetValue(key, out var existing))
-            return existing;
-
-        return CreateAndCacheTile(x, y);
-    }
-
-    /// <summary>Get the 4 orthogonally adjacent tiles (up, down, left, right).</summary>
-    public IEnumerable<TileInfo> GetOrthogonalNeighbors(Point position)
-    {
-        foreach (var offset in OrthogonalOffsets)
-        {
-            int nx = position.X + offset.X;
-            int ny = position.Y + offset.Y;
-            if (IsInBounds(nx, ny))
-                yield return GetOrQuery(nx, ny);
-        }
-    }
-
-    /// <summary>Get all 8 surrounding tiles (orthogonal + diagonal).</summary>
-    public IEnumerable<TileInfo> GetAllNeighbors(Point position)
-    {
-        foreach (var offset in AllOffsets)
-        {
-            int nx = position.X + offset.X;
-            int ny = position.Y + offset.Y;
-            if (IsInBounds(nx, ny))
-                yield return GetOrQuery(nx, ny);
-        }
-    }
-
-    /// <summary>Check whether a tile blocks player movement. Queries the game API directly.</summary>
-    public bool QueryIsBlocked(int x, int y)
-    {
-        // isCollidingPosition returns true when the tile BLOCKS movement.
-        // Rectangle constructor: (x pixels, y pixels, width, height)
-        return _location.isCollidingPosition(
-            new Rectangle(x * 64 + 1, y * 64 + 1, 62, 62),
-            Game1.viewport, isFarmer: true, -1, glider: false, _farmer);
-    }
-
-    /// <summary>Check whether a tile can refill a watering can. Queries the game API directly.</summary>
-    public bool QueryIsWaterSource(int x, int y)
-    {
-        // CanRefillWateringCanOnTile(tileX, tileY) — standard (x, y) order
-        return _location.CanRefillWateringCanOnTile(x, y);
-    }
-
-    /// <summary>Get a tile from the cache, or create and cache it.</summary>
-    private TileInfo GetOrCreateTile(int x, int y)
-    {
-        var key = new Point(x, y);
-        if (_tiles.TryGetValue(key, out var existing))
-            return existing;
-
-        return CreateAndCacheTile(x, y);
-    }
-
-    /// <summary>Query game APIs for tile properties and cache the result.</summary>
-    private TileInfo CreateAndCacheTile(int x, int y)
-    {
-        bool isBlocked = QueryIsBlocked(x, y);
-        bool isWaterSource = QueryIsWaterSource(x, y);
-
-        var position = new Point(x, y);
-        bool needsWatering = _cropPositions.Contains(position);
-
-        var tile = new TileInfo(x, y, isBlocked, isWaterSource, needsWatering);
-        _tiles[position] = tile;
-        return tile;
-    }
+    /// <inheritdoc/>
+    protected override bool IsCrop(Point position) => _cropPositions.Contains(position);
 }

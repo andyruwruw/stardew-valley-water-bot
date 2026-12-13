@@ -39,7 +39,7 @@ internal sealed class TileInfo : IEquatable<TileInfo>
     /// <summary>Manhattan distance to another point.</summary>
     public int ManhattanDistanceTo(Point other)
     {
-        return Math.Abs(X - other.X) + Math.Abs(Y - other.Y);
+        return GridMath.ManhattanDistance(Position, other);
     }
 
     public bool Equals(TileInfo? other)

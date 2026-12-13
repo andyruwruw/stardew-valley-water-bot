@@ -64,9 +64,15 @@ internal static class WateringAnimator
     /// Reset the farmer's tool-use state so they can move freely.
     /// Call this before starting PathFindController movement or on bot stop.
     /// </summary>
-    public static void ResetFarmerState(Farmer farmer)
+    /// <param name="farmer">The farmer the bot was driving.</param>
+    /// <param name="restoreMovement">Whether to re-enable movement. Pass false when the game owns
+    /// movement (events, menus) so the bot does not unfreeze the farmer mid-cutscene.</param>
+    public static void ResetFarmerState(Farmer farmer, bool restoreMovement = true)
     {
         farmer.toolOverrideFunction = null;
+        if (!restoreMovement)
+            return;
+
         farmer.UsingTool = false;
         farmer.CanMove = true;
         farmer.FarmerSprite.PauseForSingleAnimation = false;

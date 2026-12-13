@@ -1,7 +1,6 @@
 using Microsoft.Xna.Framework;
 using StardewValley;
 using StardewValley.Pathfinding;
-using WaterBot.Framework.Models;
 
 namespace WaterBot.Framework;
 
@@ -49,7 +48,7 @@ internal sealed class FarmerMover
             return;
         }
 
-        var grid = new LiveTileGrid(location, farmer);
+        var grid = new LocationTileGrid(location, farmer);
         var bfsPath = Pathfinder.FindPath(start, target, grid);
 
         if (bfsPath == null)
@@ -123,7 +122,8 @@ internal sealed class FarmerMover
     }
 
     /// <summary>Stop movement immediately and clear the controller.</summary>
-    public void Stop()
+    /// <param name="halt">Whether to also halt the farmer. Pass false when the game owns movement (events, menus).</param>
+    public void Stop(bool halt = true)
     {
         _active = false;
         _onArrival = null;
@@ -132,7 +132,8 @@ internal sealed class FarmerMover
         if (_farmer == null)
             return;
         _farmer.controller = null;
-        _farmer.Halt();
+        if (halt)
+            _farmer.Halt();
     }
 
     private void Arrive()
@@ -148,80 +149,5 @@ internal sealed class FarmerMover
         _farmer!.controller = null;
         _farmer.Halt();
         callback?.Invoke(_farmer, _farmer.currentLocation);
-    }
-
-    /// <summary>
-    /// Minimal ITileGrid adapter for live game queries during pathfinding.
-    /// Only used by FarmerMover.StartPath to feed BFS.
-    /// </summary>
-    private sealed class LiveTileGrid : ITileGrid
-    {
-        private static readonly Point[] OrthOffsets = { new(0, -1), new(0, 1), new(-1, 0), new(1, 0) };
-        private static readonly Point[] AllOffs =
-        {
-            new(0, -1), new(0, 1), new(-1, 0), new(1, 0),
-            new(-1, -1), new(1, -1), new(-1, 1), new(1, 1)
-        };
-
-        private readonly GameLocation _location;
-        private readonly Farmer _farmer;
-        private readonly Dictionary<Point, TileInfo> _cache = new();
-
-        public int Width { get; }
-        public int Height { get; }
-
-        public LiveTileGrid(GameLocation location, Farmer farmer)
-        {
-            _location = location;
-            _farmer = farmer;
-            Width = location.map.Layers[0].LayerWidth;
-            Height = location.map.Layers[0].LayerHeight;
-        }
-
-        /// <inheritdoc/>
-        public bool IsInBounds(int x, int y) => x >= 0 && x < Width && y >= 0 && y < Height;
-
-        /// <inheritdoc/>
-        public TileInfo? GetTile(Point p) => _cache.GetValueOrDefault(p);
-
-        /// <summary>
-        /// Query the game's collision API for tile passability and cache the result.
-        /// </summary>
-        public TileInfo GetOrQuery(int x, int y)
-        {
-            var key = new Point(x, y);
-            if (_cache.TryGetValue(key, out var cached))
-                return cached;
-
-            bool blocked = _location.isCollidingPosition(
-                new Rectangle(x * 64 + 1, y * 64 + 1, 62, 62),
-                Game1.viewport, isFarmer: true, -1, glider: false, _farmer);
-
-            var tile = new TileInfo(x, y, blocked, isWaterSource: false, needsWatering: false);
-            _cache[key] = tile;
-            return tile;
-        }
-
-        /// <inheritdoc/>
-        public IEnumerable<TileInfo> GetOrthogonalNeighbors(Point p)
-        {
-            foreach (var off in OrthOffsets)
-            {
-                int nx = p.X + off.X, ny = p.Y + off.Y;
-                if (IsInBounds(nx, ny))
-                    yield return GetOrQuery(nx, ny);
-            }
-        }
-
-        /// <inheritdoc/>
-        public IEnumerable<TileInfo> GetAllNeighbors(Point p)
-        {
-            foreach (var off in AllOffs)
-            {
-                int nx = p.X + off.X, ny = p.Y + off.Y;
-                if (IsInBounds(nx, ny))
-                    yield return GetOrQuery(nx, ny);
-            }
-        }
     }
 }

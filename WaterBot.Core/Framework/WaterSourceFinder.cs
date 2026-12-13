@@ -4,8 +4,8 @@ using WaterBot.Framework.Models;
 namespace WaterBot.Framework;
 
 /// <summary>
-/// BFS search for the nearest water source to refill the watering can.
-/// Stateless — uses local <see cref="HashSet{T}"/> for visited tracking.
+/// Search for the nearest water source to refill the watering can, built on <see cref="GridSearch"/>.
+/// Stateless.
 /// </summary>
 internal static class WaterSourceFinder
 {
@@ -16,49 +16,24 @@ internal static class WaterSourceFinder
     /// </summary>
     public static WateringAction? FindNearest(Point start, ITileGrid grid)
     {
-        var visited = new HashSet<Point>();
-        var queue = new Queue<(Point Current, Point Previous)>();
-        queue.Enqueue((start, start));
+        // Walk through walkable tiles; water tiles may be reached even when blocked (ponds),
+        // but the search never continues through them.
+        var result = GridSearch.Run(
+            start,
+            grid,
+            canEnter: tile => !tile.IsBlocked || tile.IsWaterSource,
+            isGoal: tile => tile.IsWaterSource);
 
-        while (queue.Count > 0)
+        if (result.Goal is not Point water)
         {
-            var (current, previous) = queue.Dequeue();
-
-            if (!visited.Add(current))
-                continue;
-
-            var tile = grid.GetOrQuery(current.X, current.Y);
-
-            // Found a water source
-            if (tile.IsWaterSource)
-            {
-                // If the water tile is blocked, stand on the previous tile
-                var standPos = tile.IsBlocked ? previous : current;
-
-                return new WateringAction(
-                    standPos,
-                    new[] { current },
-                    WateringAction.ActionType.Refill);
-            }
-
-            // Don't expand through blocked tiles (except the start position)
-            if (tile.IsBlocked && current != start)
-                continue;
-
-            // Expand to orthogonal neighbors
-            foreach (var neighbor in grid.GetOrthogonalNeighbors(current))
-            {
-                if (!visited.Contains(neighbor.Position))
-                {
-                    // Only expand to walkable tiles or water sources
-                    if (!neighbor.IsBlocked || neighbor.IsWaterSource)
-                        queue.Enqueue((neighbor.Position, current));
-                }
-            }
+            Logger.Warn("WaterSourceFinder: no reachable water source found.");
+            return null;
         }
 
-        Logger.Warn("WaterSourceFinder: no reachable water source found.");
-        return null;
-    }
+        // If the water tile is blocked, stand on the tile the search came from
+        var waterTile = grid.GetOrQuery(water.X, water.Y);
+        var standPos = waterTile.IsBlocked ? result.ParentOf(water) ?? water : water;
 
+        return new WateringAction(standPos, new[] { water }, WateringAction.ActionType.Refill);
+    }
 }

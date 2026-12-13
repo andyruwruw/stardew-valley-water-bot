@@ -31,7 +31,7 @@ internal static class PetBowlPlanner
                 if (action == null)
                     continue;
 
-                int distance = ManhattanDistance(action.StandPosition, from);
+                int distance = GridMath.ManhattanDistance(action.StandPosition, from);
                 if (distance < bestDistance)
                 {
                     best = action;
@@ -68,7 +68,7 @@ internal static class PetBowlPlanner
                 if (neighbor.IsBlocked || bowlTiles.Contains(neighbor.Position))
                     continue;
 
-                int distance = ManhattanDistance(neighbor.Position, from);
+                int distance = GridMath.ManhattanDistance(neighbor.Position, from);
                 if (distance < bestDistance)
                 {
                     bestStand = neighbor.Position;
@@ -81,10 +81,5 @@ internal static class PetBowlPlanner
         return bestStand is Point stand
             ? new WateringAction(stand, new[] { bestTarget }, WateringAction.ActionType.Water)
             : null;
-    }
-
-    private static int ManhattanDistance(Point a, Point b)
-    {
-        return Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
     }
 }

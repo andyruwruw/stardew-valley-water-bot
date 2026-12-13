@@ -20,7 +20,8 @@ WaterBot/                               The mod (references the game, SMAPI, and
 │   ├── WateringBot.cs                  State machine, tick-based scheduling, safety guards
 │   ├── FarmerMover.cs                  Waypoint-following movement via setMoving() (replaces PathFindController)
 │   ├── WateringAnimator.cs             Watering/refill animation encapsulation
-│   ├── TileGrid.cs                     Targeted map scanning, tile queries, neighbor lookups
+│   ├── LocationTileGrid.cs             TileGridBase over a live location (collision + water queries); mover uses one per path
+│   ├── TileGrid.cs                     LocationTileGrid plus the crop scan; the bot's planning grid for one run
 │   ├── HoeDirtLookup.cs                Finds HoeDirt in ground or garden pots, applies CropWateringRule
 │   └── PetBowlFinder.cs                Finds unwatered PetBowl buildings in a location
 └── i18n/
@@ -30,11 +31,14 @@ WaterBot/                               The mod (references the game, SMAPI, and
 WaterBot.Core/                          Game-free algorithms (no StardewValley or SMAPI references)
 ├── WaterBot.Core.csproj                net6.0; MonoGame pinned to the game's 3.8.0.1641, compile-only
 └── Framework/
-    ├── ITileGrid.cs                    Tile query abstraction (TileGrid in the mod, MockTileGrid in tests)
-    ├── Pathfinder.cs                   BFS pathfinding through ITileGrid
+    ├── ITileGrid.cs                    Tile query abstraction
+    ├── TileGridBase.cs                 Abstract ITileGrid: cache, bounds, neighbors; subclasses implement Query
+    ├── GridMath.cs                     Neighbor offset tables and Manhattan distance
+    ├── GridSearch.cs                   The one BFS (distances, parents, optional goal); everything searches through it
+    ├── Pathfinder.cs                   Path between two tiles, on GridSearch
     ├── CropGrouper.cs                  Adjacency DFS grouping + greedy set cover
     ├── RoutePlanner.cs                 Manhattan nearest-neighbor TSP + within-group fill paths
-    ├── WaterSourceFinder.cs            BFS for nearest water source
+    ├── WaterSourceFinder.cs            Nearest water source, on GridSearch
     ├── PetBowlPlanner.cs               Standing position selection for pet bowls
     ├── CropWateringRule.cs             The one "does this tile need water" rule (trigger + scan + re-check)
     ├── Logger.cs                       Static log wrapper (SMAPI IMonitor in the mod)
@@ -83,8 +87,12 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 - **Refilling** → arrival → **WaitingAfterRefill** (refill animation)
 - **WaitingAfterRefill** → done → **Walking** (resume or recalculate)
 - Any state → button press → **Idle** (Stop)
-- Any state → warp/tool change → **Idle** (ForceStop)
+- Any state → warp/tool change/world unload → **Idle** (silent)
+- Any state → event or menu → **Idle** (HUD message, movement left to the game)
+- Any state → 1:50 AM → **Idle** (HUD message)
 - Any state → stamina ≤ 2 → **Idle** (exhausted)
+- Refill that leaves the can empty → **Idle** (no water)
+- Every stop goes through `StopInternal`, which owns all cleanup
 
 ### Key Algorithms
 
@@ -95,7 +103,8 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 | Greedy set cover | `CropGrouper` | `GroupByMinimalCover()` — pick best standing position per round |
 | Nearest-neighbor TSP | `RoutePlanner` | `OrderGroups()` — Manhattan distance, no custom A* |
 | Within-group fill | `RoutePlanner` | `PlanWateringPath()` — iterative DFS with standing selection |
-| BFS refill search | `WaterSourceFinder` | `FindNearest()` — Queue + HashSet, nullable return |
+| Shared BFS | `GridSearch` | `Run()` — distances + parents + optional early-exit goal; visited on enqueue |
+| BFS refill search | `WaterSourceFinder` | `FindNearest()`, `GridSearch` with a water goal, nullable return |
 
 ---
 
@@ -132,7 +141,7 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 - Test project: `WaterBot.Tests/` — xUnit, targets net8.0 with `RollForward=Major`, references only `WaterBot.Core` (never the mod project, so CI builds without a game install).
 - Use `MockTileGrid` (builds from a `char[,]` grid) to test algorithms without game dependencies.
 - Logger is decoupled from SMAPI at the type level (uses `Action<string, int>` delegate) so algorithms can run in tests without loading game assemblies.
-- If adding a new algorithm class, put it in `WaterBot.Core` and make it depend on `ITileGrid` (not `TileGrid`) so it's testable.
+- If adding a new algorithm class, put it in `WaterBot.Core` and make it depend on `ITileGrid` (not `TileGrid`) so it's testable. New grids extend `TileGridBase`; new searches go through `GridSearch`.
 
 ---
 

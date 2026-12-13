@@ -2,6 +2,7 @@ using HarmonyLib;
 using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewModdingAPI.Utilities;
 using StardewValley;
 using StardewValley.Tools;
 using WaterBot.Framework;
@@ -12,21 +13,20 @@ namespace WaterBot;
 public class ModEntry : Mod
 {
     private ModConfig _config = null!;
-    private WateringBot _bot = null!;
 
     /// <summary>
-    /// Set to true while the bot is walking so the Harmony patch suppresses
-    /// <see cref="FarmerSprite.StopAnimation"/> calls that would reset the walk
-    /// animation every frame due to the game's input-release processing.
+    /// One bot per split-screen player. SMAPI raises input and game loop events once per
+    /// screen with <see cref="Game1.player"/> set to that screen's farmer, so each event is
+    /// forwarded to the current screen's bot. Static so the Harmony prefix can reach it.
     /// </summary>
-    internal static bool BotIsWalking;
+    private static PerScreen<WateringBot> _bots = null!;
 
     public override void Entry(IModHelper helper)
     {
         _config = helper.ReadConfig<ModConfig>();
         Logger.SetLogAction((msg, level) => Monitor.Log(msg, (LogLevel)level));
 
-        _bot = new WateringBot(helper, _config);
+        _bots = new PerScreen<WateringBot>(() => new WateringBot(helper, _config));
 
         // Patch FarmerSprite.StopAnimation to prevent the game's input-release
         // loop from resetting the walk animation every frame while the bot is active.
@@ -37,19 +37,34 @@ public class ModEntry : Mod
         );
 
         helper.Events.Input.ButtonPressed += OnButtonPressed;
+        helper.Events.GameLoop.UpdateTicked += (_, _) => _bots.Value.Update();
+        helper.Events.Player.Warped += OnWarped;
         helper.Events.GameLoop.GameLaunched += (_, _) => SetUpConfigMenu();
     }
 
     /// <summary>
-    /// Harmony prefix: skip <see cref="FarmerSprite.StopAnimation"/> while the bot
+    /// Harmony prefix: skip <see cref="FarmerSprite.StopAnimation"/> for a farmer whose bot
     /// is walking. The game calls this via <c>Farmer.Halt()</c> every frame because
     /// no physical keys are held, which resets <c>currentSingleAnimation</c> to -1
     /// and <c>currentAnimationIndex</c> to 0, causing the walk animation to restart
     /// from frame 0 every tick instead of progressing through all 4 frames.
+    /// Other farmers (other screens, remote players) are left alone.
     /// </summary>
-    private static bool StopAnimation_Prefix()
+    private static bool StopAnimation_Prefix(FarmerSprite __instance)
     {
-        return !BotIsWalking; // false = skip original method
+        foreach (var (_, bot) in _bots.GetActiveValues())
+        {
+            if (bot.IsWalking && ReferenceEquals(bot.Sprite, __instance))
+                return false; // skip original method
+        }
+
+        return true;
+    }
+
+    private void OnWarped(object? sender, WarpedEventArgs e)
+    {
+        if (e.IsLocalPlayer)
+            _bots.Value.HandleWarped();
     }
 
     private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
@@ -57,12 +72,14 @@ public class ModEntry : Mod
         if (!Context.IsWorldReady)
             return;
 
-        if (_bot.IsActive)
+        var bot = _bots.Value;
+
+        if (bot.IsActive)
         {
             Helper.Input.Suppress(e.Button);
-            if (_bot.InGracePeriod)
+            if (bot.InGracePeriod)
                 return;
-            _bot.Stop();
+            bot.Stop();
             return;
         }
 
@@ -70,7 +87,7 @@ public class ModEntry : Mod
         {
             Helper.Input.Suppress(e.Button);
             Logger.Debug("Trigger: player right-clicked crop with watering can.");
-            _bot.Start();
+            bot.Start(Game1.player);
         }
     }
 

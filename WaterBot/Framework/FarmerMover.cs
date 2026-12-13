@@ -21,6 +21,7 @@ internal sealed class FarmerMover
     private Point _lastPosition;
     private int _stuckTicks;
     private bool _active;
+    private Farmer? _farmer;
 
     /// <summary>Whether the mover is currently guiding the farmer along a path.</summary>
     public bool IsMoving => _active;
@@ -30,15 +31,15 @@ internal sealed class FarmerMover
     /// Calls <paramref name="onArrival"/> when the farmer reaches the target (or immediately if already there).
     /// Calls <paramref name="onPathFailed"/> if no path exists to the target.
     /// </summary>
-    public void StartPath(Point target, GameLocation location,
+    public void StartPath(Farmer farmer, Point target, GameLocation location,
         Action<Character, GameLocation>? onArrival,
         Action? onPathFailed = null)
     {
         _onArrival = onArrival;
         _onPathFailed = onPathFailed;
         _stuckTicks = 0;
+        _farmer = farmer;
 
-        var farmer = Game1.player;
         var start = farmer.TilePoint;
 
         if (start == target)
@@ -48,7 +49,7 @@ internal sealed class FarmerMover
             return;
         }
 
-        var grid = new LiveTileGrid(location);
+        var grid = new LiveTileGrid(location, farmer);
         var bfsPath = Pathfinder.FindPath(start, target, grid);
 
         if (bfsPath == null)
@@ -84,11 +85,11 @@ internal sealed class FarmerMover
     /// </summary>
     public void Update()
     {
-        if (!_active)
+        if (!_active || _farmer == null)
             return;
 
         // If the controller was cleared externally (e.g. cutscene), treat as path failed
-        if (Game1.player.controller == null)
+        if (_farmer.controller == null)
         {
             Logger.Warn("FarmerMover: controller cleared externally.");
             var failCallback = _onPathFailed;
@@ -99,7 +100,7 @@ internal sealed class FarmerMover
             return;
         }
 
-        var current = Game1.player.TilePoint;
+        var current = _farmer.TilePoint;
 
         // Stuck detection: if position hasn't changed for too long, give up
         if (current == _lastPosition)
@@ -128,8 +129,10 @@ internal sealed class FarmerMover
         _onArrival = null;
         _onPathFailed = null;
         _stuckTicks = 0;
-        Game1.player.controller = null;
-        Game1.player.Halt();
+        if (_farmer == null)
+            return;
+        _farmer.controller = null;
+        _farmer.Halt();
     }
 
     private void Arrive()
@@ -142,9 +145,9 @@ internal sealed class FarmerMover
 
         // Controller is cleared by the game after update() returns true,
         // but clear it here too in case Arrive was called from StartPath (same-tile).
-        Game1.player.controller = null;
-        Game1.player.Halt();
-        callback?.Invoke(Game1.player, Game1.currentLocation);
+        _farmer!.controller = null;
+        _farmer.Halt();
+        callback?.Invoke(_farmer, _farmer.currentLocation);
     }
 
     /// <summary>
@@ -161,14 +164,16 @@ internal sealed class FarmerMover
         };
 
         private readonly GameLocation _location;
+        private readonly Farmer _farmer;
         private readonly Dictionary<Point, TileInfo> _cache = new();
 
         public int Width { get; }
         public int Height { get; }
 
-        public LiveTileGrid(GameLocation location)
+        public LiveTileGrid(GameLocation location, Farmer farmer)
         {
             _location = location;
+            _farmer = farmer;
             Width = location.map.Layers[0].LayerWidth;
             Height = location.map.Layers[0].LayerHeight;
         }
@@ -190,7 +195,7 @@ internal sealed class FarmerMover
 
             bool blocked = _location.isCollidingPosition(
                 new Rectangle(x * 64 + 1, y * 64 + 1, 62, 62),
-                Game1.viewport, isFarmer: true, -1, glider: false, Game1.player);
+                Game1.viewport, isFarmer: true, -1, glider: false, _farmer);
 
             var tile = new TileInfo(x, y, blocked, isWaterSource: false, needsWatering: false);
             _cache[key] = tile;

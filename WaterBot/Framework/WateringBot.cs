@@ -51,6 +51,7 @@ internal sealed class WateringBot
     private Point _startTile;
     private bool _bowlDone;
     private bool _finishing;
+    private Farmer _farmer = null!;
 
     /// <summary>Whether the bot is currently running (any state other than Idle).</summary>
     public bool IsActive => _state != BotState.Idle;
@@ -59,27 +60,35 @@ internal sealed class WateringBot
     public bool InGracePeriod => IsActive && Game1.ticks - _startTick < 30;
 
     /// <summary>
-    /// Create a new WateringBot and subscribe to SMAPI events.
+    /// Whether the bot is currently walking its farmer. The Harmony patch in <see cref="ModEntry"/>
+    /// reads this to suppress <see cref="FarmerSprite.StopAnimation"/> for this farmer only.
     /// </summary>
-    /// <param name="helper">SMAPI mod helper for event registration and translations.</param>
+    public bool IsWalking { get; private set; }
+
+    /// <summary>The sprite of the farmer this bot is driving, or null before the first start.</summary>
+    public FarmerSprite? Sprite => _farmer?.FarmerSprite;
+
+    /// <summary>
+    /// Create a new WateringBot. One instance exists per split-screen player; <see cref="ModEntry"/>
+    /// owns the SMAPI event subscriptions and forwards them to the current screen's bot.
+    /// </summary>
+    /// <param name="helper">SMAPI mod helper for translations.</param>
     /// <param name="config">Mod configuration (injected, not static).</param>
     public WateringBot(IModHelper helper, ModConfig config)
     {
         _helper = helper;
         _config = config;
-
-        helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
-        helper.Events.Player.Warped += OnWarped;
     }
 
     /// <summary>
-    /// Start the watering bot from the player's current position.
+    /// Start the watering bot for the given farmer from their current position.
     /// Scans the map for crops, groups them, plans an optimal route, and begins
     /// walking to the first watering position. Does nothing if no crops or pet bowls need watering.
     /// </summary>
-    public void Start()
+    public void Start(Farmer farmer)
     {
-        _startTile = Game1.player.TilePoint;
+        _farmer = farmer;
+        _startTile = _farmer.TilePoint;
         Begin(resumed: false);
     }
 
@@ -90,12 +99,12 @@ internal sealed class WateringBot
     /// continues to the finish sequence instead of silently idling when nothing is left to water.</param>
     private void Begin(bool resumed)
     {
-        var location = Game1.currentLocation;
-        var player = Game1.player;
+        var location = _farmer.currentLocation;
+        var player = _farmer;
 
         _bowlDone = false;
         _finishing = false;
-        _grid.Load(location);
+        _grid.Load(location, _farmer);
 
         var groups = _grid.CropTiles.Count == 0
             ? new List<CropGroup>()
@@ -149,10 +158,10 @@ internal sealed class WateringBot
     {
         if (!IsActive) return;
 
-        ModEntry.BotIsWalking = false;
+        IsWalking = false;
         _state = BotState.Idle;
         _mover.Stop();
-        WateringAnimator.ResetFarmerState(Game1.player);
+        WateringAnimator.ResetFarmerState(_farmer);
         ShowMessage("process.interrupt", HUDMessage.error_type);
         Logger.Info("WateringBot: stopped by user.");
     }
@@ -162,7 +171,7 @@ internal sealed class WateringBot
     /// Updates the farmer mover when walking, counts down animation delays, and
     /// performs safety checks (world ready, tool equipped).
     /// </summary>
-    private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
+    public void Update()
     {
         if (_state == BotState.Idle)
             return;
@@ -173,7 +182,7 @@ internal sealed class WateringBot
             return;
         }
 
-        if (Game1.player.CurrentTool is not WateringCan)
+        if (_farmer.CurrentTool is not WateringCan)
         {
             ForceStop("WateringBot: tool changed, stopping.");
             return;
@@ -186,14 +195,14 @@ internal sealed class WateringBot
         switch (_state)
         {
             case BotState.WaitingForAnimation:
-                if (!WateringAnimator.IsAnimationComplete(Game1.player))
+                if (!WateringAnimator.IsAnimationComplete(_farmer))
                     return;
                 _state = BotState.Watering;
                 ProcessCurrentAction();
                 break;
 
             case BotState.WaitingAfterRefill:
-                if (!WateringAnimator.IsAnimationComplete(Game1.player))
+                if (!WateringAnimator.IsAnimationComplete(_farmer))
                     return;
                 AfterRefill();
                 break;
@@ -204,7 +213,7 @@ internal sealed class WateringBot
     /// Safety handler: stop the bot if the player warps to another location,
     /// since the map data and pathfinding are no longer valid.
     /// </summary>
-    private void OnWarped(object? sender, WarpedEventArgs e)
+    public void HandleWarped()
     {
         if (IsActive)
             ForceStop("WateringBot: player warped, stopping.");
@@ -219,7 +228,7 @@ internal sealed class WateringBot
     {
         if (!IsActive) return;
 
-        ModEntry.BotIsWalking = false;
+        IsWalking = false;
 
         if (_state == BotState.Refilling)
         {
@@ -246,11 +255,11 @@ internal sealed class WateringBot
     {
         if (!IsActive) return;
 
-        if (Game1.player.Stamina <= 2f)
+        if (_farmer.Stamina <= 2f)
         {
             _state = BotState.Idle;
             _mover.Stop();
-            WateringAnimator.ResetFarmerState(Game1.player);
+            WateringAnimator.ResetFarmerState(_farmer);
             ShowMessage("process.exhausted", HUDMessage.error_type);
             Logger.Info("WateringBot: exhausted.");
             return;
@@ -273,7 +282,7 @@ internal sealed class WateringBot
 
         if (target is Point tile)
         {
-            WateringAnimator.AnimateWatering(Game1.player, tile);
+            WateringAnimator.AnimateWatering(_farmer, tile);
             _state = BotState.WaitingForAnimation;
         }
         else
@@ -308,7 +317,7 @@ internal sealed class WateringBot
 
         _currentActions = RoutePlanner.PlanWateringPath(
             _groupRoute[_currentGroupIndex],
-            Game1.player.TilePoint,
+            _farmer.TilePoint,
             _grid);
         _currentActionIndex = 0;
 
@@ -335,8 +344,8 @@ internal sealed class WateringBot
         if (_config.WaterPetBowl && !_bowlDone)
         {
             _bowlDone = true;
-            var bowls = PetBowlFinder.FindUnwateredBowls(Game1.currentLocation);
-            var actions = PetBowlPlanner.PlanBowlActions(bowls, Game1.player.TilePoint, _grid);
+            var bowls = PetBowlFinder.FindUnwateredBowls(_farmer.currentLocation);
+            var actions = PetBowlPlanner.PlanBowlActions(bowls, _farmer.TilePoint, _grid);
 
             if (actions.Count > 0)
             {
@@ -364,19 +373,19 @@ internal sealed class WateringBot
     /// </summary>
     private void ReturnToStart()
     {
-        if (!_config.ReturnToStart || Game1.player.TilePoint == _startTile)
+        if (!_config.ReturnToStart || _farmer.TilePoint == _startTile)
         {
             Finish();
             return;
         }
 
         _state = BotState.ReturningHome;
-        ModEntry.BotIsWalking = true;
-        WateringAnimator.ResetFarmerState(Game1.player);
-        _mover.StartPath(_startTile, Game1.currentLocation, OnArrived,
+        IsWalking = true;
+        WateringAnimator.ResetFarmerState(_farmer);
+        _mover.StartPath(_farmer, _startTile, _farmer.currentLocation, OnArrived,
             onPathFailed: () =>
             {
-                ModEntry.BotIsWalking = false;
+                IsWalking = false;
                 Logger.Warn("WateringBot: can't reach start position.");
                 Finish();
             });
@@ -389,7 +398,7 @@ internal sealed class WateringBot
     {
         _state = BotState.Idle;
         _mover.Stop();
-        WateringAnimator.ResetFarmerState(Game1.player);
+        WateringAnimator.ResetFarmerState(_farmer);
         ShowMessage("process.end", HUDMessage.achievement_type);
         Logger.Info("WateringBot: finished watering.");
     }
@@ -401,7 +410,7 @@ internal sealed class WateringBot
     /// </summary>
     private void BeginRefill()
     {
-        _refillAction = WaterSourceFinder.FindNearest(Game1.player.TilePoint, _grid);
+        _refillAction = WaterSourceFinder.FindNearest(_farmer.TilePoint, _grid);
 
         if (_refillAction == null)
         {
@@ -413,12 +422,12 @@ internal sealed class WateringBot
         }
 
         _state = BotState.Refilling;
-        ModEntry.BotIsWalking = true;
-        WateringAnimator.ResetFarmerState(Game1.player);
-        _mover.StartPath(_refillAction.StandPosition, Game1.currentLocation, OnArrived,
+        IsWalking = true;
+        WateringAnimator.ResetFarmerState(_farmer);
+        _mover.StartPath(_farmer, _refillAction.StandPosition, _farmer.currentLocation, OnArrived,
             onPathFailed: () =>
             {
-                ModEntry.BotIsWalking = false;
+                IsWalking = false;
                 _state = BotState.Idle;
                 _mover.Stop();
                 ShowMessage("process.waterless", HUDMessage.error_type);
@@ -435,7 +444,7 @@ internal sealed class WateringBot
     {
         if (_refillAction?.TryDequeueTarget() is Point refillTile)
         {
-            WateringAnimator.AnimateWatering(Game1.player, refillTile);
+            WateringAnimator.AnimateWatering(_farmer, refillTile);
             _state = BotState.WaitingAfterRefill;
         }
         else
@@ -483,10 +492,10 @@ internal sealed class WateringBot
             return;
         }
 
-        ModEntry.BotIsWalking = true;
-        WateringAnimator.ResetFarmerState(Game1.player);
+        IsWalking = true;
+        WateringAnimator.ResetFarmerState(_farmer);
         var target = _currentActions[_currentActionIndex].StandPosition;
-        _mover.StartPath(target, Game1.currentLocation, OnArrived, onPathFailed: OnPathFailed);
+        _mover.StartPath(_farmer, target, _farmer.currentLocation, OnArrived, onPathFailed: OnPathFailed);
     }
 
     /// <summary>
@@ -495,7 +504,7 @@ internal sealed class WateringBot
     /// </summary>
     private void OnPathFailed()
     {
-        ModEntry.BotIsWalking = false;
+        IsWalking = false;
         Logger.Warn("WateringBot: path failed, skipping to next action.");
         _currentActionIndex++;
         if (_currentActionIndex < _currentActions.Count)
@@ -526,11 +535,11 @@ internal sealed class WateringBot
     /// Dequeue the next target that still needs water, skipping tiles that changed since
     /// planning (watered by another player, harvested, or a bowl already filled).
     /// </summary>
-    private static Point? DequeueLiveTarget(WateringAction action)
+    private Point? DequeueLiveTarget(WateringAction action)
     {
         while (action.TryDequeueTarget() is Point tile)
         {
-            if (TargetStillNeedsWater(Game1.currentLocation, tile))
+            if (TargetStillNeedsWater(_farmer.currentLocation, tile))
                 return tile;
 
             Logger.Trace($"WateringBot: skipping ({tile.X},{tile.Y}), no longer needs water.");
@@ -555,9 +564,9 @@ internal sealed class WateringBot
     /// Get the player's currently equipped watering can, or null if a different tool
     /// is selected. Uses safe cast to avoid <see cref="InvalidCastException"/>.
     /// </summary>
-    private static WateringCan? GetWateringCan()
+    private WateringCan? GetWateringCan()
     {
-        return Game1.player.CurrentTool as WateringCan;
+        return _farmer.CurrentTool as WateringCan;
     }
 
     /// <summary>
@@ -567,10 +576,10 @@ internal sealed class WateringBot
     /// <param name="logMessage">Optional warning message to log, or null for silent stop.</param>
     private void ForceStop(string? logMessage = null)
     {
-        ModEntry.BotIsWalking = false;
+        IsWalking = false;
         _state = BotState.Idle;
         _mover.Stop();
-        WateringAnimator.ResetFarmerState(Game1.player);
+        WateringAnimator.ResetFarmerState(_farmer);
         if (logMessage != null)
             Logger.Warn(logMessage);
     }

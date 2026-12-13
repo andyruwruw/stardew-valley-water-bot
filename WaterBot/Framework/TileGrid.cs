@@ -24,6 +24,7 @@ internal sealed class TileGrid : ITileGrid
     private readonly List<TileInfo> _cropTiles = new();
     private readonly HashSet<Point> _cropPositions = new();
     private GameLocation _location = null!;
+    private Farmer _farmer = null!;
 
     /// <summary>Map width in tiles (columns).</summary>
     public int Width { get; private set; }
@@ -38,9 +39,10 @@ internal sealed class TileGrid : ITileGrid
     /// Scan the given location for crop tiles and their neighborhoods.
     /// Only tiles near crops are stored — not the entire map.
     /// </summary>
-    public void Load(GameLocation location)
+    public void Load(GameLocation location, Farmer farmer)
     {
         _location = location;
+        _farmer = farmer;
         _tiles.Clear();
         _cropTiles.Clear();
         _cropPositions.Clear();
@@ -123,7 +125,7 @@ internal sealed class TileGrid : ITileGrid
         // Rectangle constructor: (x pixels, y pixels, width, height)
         return _location.isCollidingPosition(
             new Rectangle(x * 64 + 1, y * 64 + 1, 62, 62),
-            Game1.viewport, isFarmer: true, -1, glider: false, Game1.player);
+            Game1.viewport, isFarmer: true, -1, glider: false, _farmer);
     }
 
     /// <summary>Check whether a tile can refill a watering can. Queries the game API directly.</summary>

@@ -118,8 +118,8 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 |---|---|---|
 | `Input.ButtonPressed` | ModEntry | Start (action button on crop) or stop (any button while active) |
 | `GameLoop.GameLaunched` | ModEntry | Sets up GMCM config menu |
-| `GameLoop.UpdateTicked` | WateringBot | Tick-based state machine driver (main thread) |
-| `Player.Warped` | WateringBot | Safety stop on location change |
+| `GameLoop.UpdateTicked` | ModEntry → current screen's WateringBot | Tick-based state machine driver (main thread) |
+| `Player.Warped` | ModEntry → current screen's WateringBot | Safety stop on location change (local player only) |
 | `Farmer.setMoving(byte)` | FarmerMover | Simulated input for smooth player movement (replaces PathFindController) |
 | `HUDMessage` | WateringBot | Status banners (start, stop, exhausted, no water, done) |
 

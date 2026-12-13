@@ -15,6 +15,7 @@ namespace WaterBot.Tests;
 ///   '~' = water source (walkable)
 ///   'W' = water source (blocked)
 ///   'X' = blocked crop
+///   'P' = blocked non-crop (pet bowl, building)
 /// </summary>
 internal class MockTileGrid : TileGridBase
 {
@@ -44,6 +45,19 @@ internal class MockTileGrid : TileGridBase
         }
     }
 
+    /// <summary>Build a grid from text rows, one string per row (y), one character per column (x).</summary>
+    public static MockTileGrid FromRows(IReadOnlyList<string> rows)
+    {
+        var grid = new char[rows.Count, rows[0].Length];
+        for (int y = 0; y < rows.Count; y++)
+        {
+            for (int x = 0; x < rows[y].Length; x++)
+                grid[y, x] = rows[y][x];
+        }
+
+        return new MockTileGrid(grid);
+    }
+
     /// <inheritdoc/>
     protected override TileInfo Query(int x, int y)
     {
@@ -52,7 +66,7 @@ internal class MockTileGrid : TileGridBase
             return new TileInfo(x, y, isBlocked: true, isWaterSource: false, needsWatering: false);
 
         char c = _grid[y, x];
-        bool isBlocked = c is '#' or 'W' or 'X';
+        bool isBlocked = c is '#' or 'W' or 'X' or 'P';
         bool isWaterSource = c is '~' or 'W';
         bool needsWatering = c is 'C' or 'X';
 

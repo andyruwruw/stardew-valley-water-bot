@@ -8,126 +8,99 @@ namespace WaterBot.Framework;
 /// Moves the farmer along a pre-computed path using <see cref="PathFindController"/>,
 /// the game's built-in character movement system. PathFindController manages movement
 /// directions and calls MovePosition each frame, avoiding timing issues with the
-/// game's input processing pipeline.
+/// game's input processing pipeline. Progress is polled through <see cref="Update"/>.
 /// </summary>
 internal sealed class FarmerMover
 {
     /// <summary>Max ticks without position change before declaring stuck.</summary>
     private const int StuckThresholdTicks = 120; // ~2 seconds at 60fps
 
-    private Action<Character, GameLocation>? _onArrival;
-    private Action? _onPathFailed;
     private Point _lastPosition;
     private int _stuckTicks;
-    private bool _active;
+    private MoveStatus _status = MoveStatus.Idle;
     private Farmer? _farmer;
 
     /// <summary>Whether the mover is currently guiding the farmer along a path.</summary>
-    public bool IsMoving => _active;
+    public bool IsMoving => _status == MoveStatus.Moving;
 
     /// <summary>
     /// Compute a path from the farmer's current position to the target tile and start following it.
-    /// Calls <paramref name="onArrival"/> when the farmer reaches the target (or immediately if already there).
-    /// Calls <paramref name="onPathFailed"/> if no path exists to the target.
+    /// Returns <see cref="MoveStatus.Arrived"/> if already there and <see cref="MoveStatus.Failed"/> if no path exists.
     /// </summary>
-    public void StartPath(Farmer farmer, Point target, GameLocation location,
-        Action<Character, GameLocation>? onArrival,
-        Action? onPathFailed = null)
+    public MoveStatus StartPath(Farmer farmer, Point target, GameLocation location)
     {
-        _onArrival = onArrival;
-        _onPathFailed = onPathFailed;
-        _stuckTicks = 0;
         _farmer = farmer;
+        _stuckTicks = 0;
 
         var start = farmer.TilePoint;
-
         if (start == target)
         {
-            _active = false;
             Arrive();
-            return;
+            return _status;
         }
 
-        var grid = new LocationTileGrid(location, farmer);
-        var bfsPath = Pathfinder.FindPath(start, target, grid);
-
+        var bfsPath = Pathfinder.FindPath(start, target, new LocationTileGrid(location, farmer));
         if (bfsPath == null)
         {
             Logger.Warn($"FarmerMover: no path from ({start.X},{start.Y}) to ({target.X},{target.Y}).");
-            _active = false;
-            var failCallback = _onPathFailed;
-            _onPathFailed = null;
-            _onArrival = null;
-            failCallback?.Invoke();
-            return;
+            _status = MoveStatus.Failed;
+            return _status;
         }
 
-        // Convert Queue<Point> (BFS order) to Stack<Point> for PathFindController.
-        // PathFindController.Peek() reads from top, so first waypoint must be on top.
-        // new Stack(enumerable) pushes each element, so the last becomes the top.
-        // Reversing first ensures the first BFS waypoint ends up on top.
+        // PathFindController.Peek() reads from the top of the stack, so the first waypoint must be
+        // pushed last: reverse the BFS order before building the stack.
         var stack = new Stack<Point>(bfsPath.Reverse());
 
         _lastPosition = start;
-        _active = true;
+        _status = MoveStatus.Moving;
 
-        farmer.controller = new PathFindController(
-            stack, location, farmer, target)
+        farmer.controller = new PathFindController(stack, location, farmer, target)
         {
             endBehaviorFunction = (c, loc) => Arrive()
         };
+
+        return _status;
     }
 
     /// <summary>
-    /// Called each tick from the bot's UpdateTicked handler.
-    /// Monitors for stuck conditions — actual movement is handled by PathFindController.
+    /// Called each tick while walking. Movement itself is done by PathFindController; this watches
+    /// for the controller being cleared by the game and for the farmer getting stuck.
     /// </summary>
-    public void Update()
+    public MoveStatus Update()
     {
-        if (!_active || _farmer == null)
-            return;
+        if (_status != MoveStatus.Moving || _farmer == null)
+            return _status;
 
-        // If the controller was cleared externally (e.g. cutscene), treat as path failed
         if (_farmer.controller == null)
         {
             Logger.Warn("FarmerMover: controller cleared externally.");
-            var failCallback = _onPathFailed;
-            _active = false;
-            _onPathFailed = null;
-            _onArrival = null;
-            failCallback?.Invoke();
-            return;
+            _status = MoveStatus.Failed;
+            return _status;
         }
 
         var current = _farmer.TilePoint;
-
-        // Stuck detection: if position hasn't changed for too long, give up
-        if (current == _lastPosition)
-        {
-            _stuckTicks++;
-            if (_stuckTicks >= StuckThresholdTicks)
-            {
-                Logger.Warn($"FarmerMover: stuck at ({current.X},{current.Y}) for {_stuckTicks} ticks, stopping.");
-                var failCallback = _onPathFailed;
-                Stop();
-                failCallback?.Invoke();
-                return;
-            }
-        }
-        else
+        if (current != _lastPosition)
         {
             _stuckTicks = 0;
             _lastPosition = current;
+            return _status;
         }
+
+        if (++_stuckTicks >= StuckThresholdTicks)
+        {
+            Logger.Warn($"FarmerMover: stuck at ({current.X},{current.Y}) for {_stuckTicks} ticks, stopping.");
+            Stop();
+            _status = MoveStatus.Failed;
+        }
+
+        return _status;
     }
 
     /// <summary>Stop movement immediately and clear the controller.</summary>
     /// <param name="halt">Whether to also halt the farmer. Pass false when the game owns movement (events, menus).</param>
     public void Stop(bool halt = true)
     {
-        _active = false;
-        _onArrival = null;
-        _onPathFailed = null;
+        _status = MoveStatus.Idle;
         _stuckTicks = 0;
         if (_farmer == null)
             return;
@@ -138,16 +111,12 @@ internal sealed class FarmerMover
 
     private void Arrive()
     {
-        _active = false;
-        var callback = _onArrival;
-        _onArrival = null;
-        _onPathFailed = null;
+        _status = MoveStatus.Arrived;
         _stuckTicks = 0;
 
-        // Controller is cleared by the game after update() returns true,
-        // but clear it here too in case Arrive was called from StartPath (same-tile).
+        // The game clears the controller after update() returns true, but clear it here too
+        // for the same-tile case where no controller ran.
         _farmer!.controller = null;
         _farmer.Halt();
-        callback?.Invoke(_farmer, _farmer.currentLocation);
     }
 }

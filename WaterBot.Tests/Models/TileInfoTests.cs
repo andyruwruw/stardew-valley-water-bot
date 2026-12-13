@@ -52,15 +52,6 @@ public class TileInfoTests
     }
 
     [Fact]
-    public void NeedsWatering_IsMutable()
-    {
-        var tile = new TileInfo(0, 0, false, false, needsWatering: true);
-        Assert.True(tile.NeedsWatering);
-        tile.NeedsWatering = false;
-        Assert.False(tile.NeedsWatering);
-    }
-
-    [Fact]
     public void HashSet_WorksCorrectly()
     {
         var set = new HashSet<TileInfo>

@@ -84,10 +84,10 @@ public class CropWateringRuleTests
             { '#', '#', '#' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
-        var actions = RoutePlanner.PlanWateringPath(groups[0], new Point(2, 1), grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
+        var segment = RoutePlanner.PlanSegment(groups[0], grid)!;
 
-        var action = Assert.Single(actions);
+        var action = Assert.Single(segment.Stops);
         Assert.Equal(new Point(2, 1), action.StandPosition);
         Assert.Equal(new Point(1, 1), Assert.Single(action.Targets));
     }

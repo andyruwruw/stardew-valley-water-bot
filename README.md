@@ -22,6 +22,8 @@ Unlike other mods, watering your crops will still cost you the same amount of ti
 
 When you **right-click** a not fully grown plant with your **Watering Can**, the bot will take control of your character, **watering all your crops** and **refilling the water** can at the nearest water source whenever necessary.
 
+You can also bind a **start key** in the config to start the bot without clicking a crop. It fills **pet bowls** along the way and can **walk you back** to where you started.
+
 **Press any button** at any point to stop the bot. The bot will automatically stop if you have low stamina.
 
 # Contents
@@ -32,9 +34,9 @@ When you **right-click** a not fully grown plant with your **Watering Can**, the
   1. [Trigger](#1-trigger)
   2. [Loading the Player's Farm](##2-loading-the-players-farm)
   3. [Find Grouped Crops](#3-find-grouped-crops)
-  4. [Cost of Traveling Between Groups](#4-cost-of-traveling-between-groups)
+  4. [Where to Stand](#4-where-to-stand)
   5. [The Traveling Water Man](#5-the-traveling-water-man)
-  6. [Watering the Group](#6-watering-the-group)
+  6. [Pet Bowls](#6-pet-bowls)
   7. [Out of Water!](#7-out-of-water)
 
 # Install
@@ -68,7 +70,7 @@ To begin the mod listens for whenever the player `right-clicks`. If the player i
 
 ### 2. Loading the Player's Farm
 
-The bot first looks through the farm map data, going tile by tile and marking the following traits:
+The bot finds every crop that needs water, in the ground and in garden pots, and marks the tiles around them:
 
 | Trait     | Description                                         |
 |-----------|-----------------------------------------------------|
@@ -76,7 +78,7 @@ The bot first looks through the farm map data, going tile by tile and marking th
 | Block     | Does the tile allow the player to walk on top of it |
 | Water     | Can the player refill the Watering Can here         |
 
-All the tiles are placed in a 2D array. Any waterable crops are also placed in their own array.
+Other tiles are only looked at when a search reaches them. A flood fill from the player then sets aside any crop the player can't reach, and the bot tells you how many.
 
 <img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/load_map.gif">
 
@@ -92,55 +94,38 @@ For the image above, the tiles are colors accordingly:
 
 ### 3. Find Grouped Crops
 
-Tiles with crops that need watering are then grouped based on adjacency using depth-first search.
+Crops are grouped with depth-first search. Two crops belong to the same group when they are within two tiles of each other, since one spot between them can water both.
 
 <img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/find_groups.gif">
 
-### 4. Cost of Traveling Between Groups
+### 4. Where to Stand
 
-The bot then uses A* pathfinding to determine the cost of traveling from one group to another.
+From any spot you can water the tile you stand on and all 8 around it. Inside each group, the bot picks spots greedily: always the spot that reaches the most crops not yet covered. A 3x3 block needs one spot; a 3x6 block needs two.
 
-The algorithm starts at the tile closest to the centroid of each grouping.
+The spots are then walked in rows, alternating direction like mowing a lawn, unless a nearest-neighbor walk is shorter for an odd-shaped group.
 
-The cost of traveling to each group is also done from the player's current position.
-
-<img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/cost_matrix.gif">
-
-This gives us a nice cost matrix!
-
-|        | Player | Purple | Yellow | Blue |
-|--------|--------|--------|--------|------|
-| Player | -1     | 11     | 5      | 5    |
-| Purple | 11     | -1     | 6      | 8    |
-| Yellow | 5      | 6      | -1     | 6    |
-| Blue   | 5      | 8      | 6      | -1   |
-
-At this point any unreachable groups are disregarded.
-
-### 5. The Traveling Water Man
-
-We need to find the shortest path through all the groups, starting at the player's current position.
-
-The bot runs a greedy approach to solving the travelling salesman problem.
-
-The starting point is the player's position.
-
-### 6. Watering the Group
-
-For each group, depth first search is applied to fill in the tiles.
-
-At each tile, all adjacent (now including diagonals) are watered as well. This means we can skip walking to every block and simply water anything around us.
-
-If a block cannot be stood on, the bot chooses the next best option and waters it from there.
+If a crop cannot be stood on (trellis crops, garden pots), it is simply watered from a neighboring spot.
 
 <img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/fill_group.gif">
 
+### 5. The Traveling Water Man
+
+We need a short walk through all the groups, starting at the player's current position.
+
+Distances are real walking distances around fences and ponds, not straight lines.
+
+<img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/cost_matrix.gif">
+
+The bot builds a greedy route first, entering each group from whichever end is closer, then improves it with 2-opt: it keeps reversing runs of groups while that makes the walk shorter.
+
+### 6. Pet Bowls
+
+Empty pet bowls are slotted into the route wherever they add the least walking, so a bowl next to your first field gets filled on the way.
+
 ### 7. Out of Water!
 
-When the watering can is low, the bot will go to the nearest source of water to refill.
+The bot plans refills before it starts. It knows how much water is in the can, so it picks where to break off for water and which water to use, choosing the detour that adds the least walking. That might be a pond on the far side of the field you are about to water.
 
-The closest refillable spot is found using breadth-first-search from the player's position.
-
-Once the spot is found, the bot navigates the player to the closest spot to the water, refills, then returns to watering.
+If the can runs dry anyway, the bot heads to the nearest water, refills, then returns to watering.
 
 <img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/refill_water.gif">

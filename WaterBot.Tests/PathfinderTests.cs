@@ -17,7 +17,7 @@ public class PathfinderTests
         var path = Pathfinder.FindPath(new Point(0, 0), new Point(3, 0), grid);
 
         Assert.NotNull(path);
-        Assert.Equal(3, path.Count); // 3 waypoints: (1,0), (2,0), (3,0) — excludes start
+        Assert.Equal(3, path.Count); // 3 waypoints: (1,0), (2,0), (3,0), excludes start
         Assert.Equal(new Point(1, 0), path.Dequeue());
         Assert.Equal(new Point(2, 0), path.Dequeue());
         Assert.Equal(new Point(3, 0), path.Dequeue());
@@ -37,8 +37,9 @@ public class PathfinderTests
         Assert.NotNull(path);
         // Must go around: (0,0) → (0,1) → (1,1) → (2,1) → (2,0)
         var waypoints = path.ToList();
-        Assert.Contains(new Point(2, 0), waypoints); // reaches destination
-        Assert.DoesNotContain(new Point(1, 0), waypoints); // doesn't go through wall
+        AssertContiguous(new Point(0, 0), new Point(2, 0), waypoints, grid);
+        Assert.Equal(4, waypoints.Count);
+        Assert.DoesNotContain(new Point(1, 0), waypoints);
     }
 
     [Fact]
@@ -118,12 +119,57 @@ public class PathfinderTests
         var path = Pathfinder.FindPath(new Point(0, 0), new Point(4, 4), grid);
 
         Assert.NotNull(path);
-        // Verify all waypoints are walkable (not walls)
-        foreach (var point in path)
+        AssertContiguous(new Point(0, 0), new Point(4, 4), path.ToList(), grid);
+        Assert.Equal(8, path.Count);
+    }
+
+    [Fact]
+    public void FindPath_PrefersStraightRunsAmongShortestPaths()
+    {
+        var grid = new MockTileGrid(new char[,]
         {
-            var tile = grid.GetOrQuery(point.X, point.Y);
-            Assert.False(tile.IsBlocked, $"Waypoint ({point.X},{point.Y}) is blocked");
+            { '.', '.', '.', '.', '.', '.' },
+            { '.', '.', '.', '.', '.', '.' },
+            { '.', '.', '.', '.', '.', '.' },
+            { '.', '.', '.', '.', '.', '.' }
+        });
+
+        var path = Pathfinder.FindPath(new Point(0, 0), new Point(5, 3), grid)!.ToList();
+
+        AssertContiguous(new Point(0, 0), new Point(5, 3), path, grid);
+        Assert.Equal(8, path.Count);
+        Assert.Equal(1, CountTurns(new Point(0, 0), path));
+    }
+
+    private static void AssertContiguous(Point start, Point end, IReadOnlyList<Point> path, MockTileGrid grid)
+    {
+        var previous = start;
+        foreach (var step in path)
+        {
+            Assert.Equal(1, GridMath.ManhattanDistance(previous, step));
+            if (step != end)
+                Assert.False(grid.GetOrQuery(step.X, step.Y).IsBlocked, $"Waypoint ({step.X},{step.Y}) is blocked");
+            previous = step;
         }
+
+        Assert.Equal(end, previous);
+    }
+
+    private static int CountTurns(Point start, IReadOnlyList<Point> path)
+    {
+        int turns = 0;
+        Point? heading = null;
+        var previous = start;
+        foreach (var step in path)
+        {
+            var direction = new Point(step.X - previous.X, step.Y - previous.Y);
+            if (heading is Point h && h != direction)
+                turns++;
+            heading = direction;
+            previous = step;
+        }
+
+        return turns;
     }
 
     [Fact]

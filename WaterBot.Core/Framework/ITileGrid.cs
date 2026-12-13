@@ -49,4 +49,8 @@ internal interface ITileGrid
     /// </summary>
     /// <param name="position">Center tile position.</param>
     IEnumerable<TileInfo> GetAllNeighbors(Point position);
+
+    /// <summary>Forget a cached tile so the next query reads it fresh (it changed since it was scanned).</summary>
+    /// <param name="position">Tile position to forget.</param>
+    void Invalidate(Point position);
 }

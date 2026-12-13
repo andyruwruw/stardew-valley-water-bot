@@ -25,15 +25,22 @@ dotnet test WaterBot.sln --filter "FullyQualifiedName~Adjacency_LShape_OneGroup"
 ```
 
 Tests cover:
-- **Models** — TileInfo equality/hashing, CropGroup centroid/contains, WateringAction queue behavior
-- **CropGrouper** — adjacency DFS (connected components, L-shapes, diagonals), greedy set cover
-- **RoutePlanner** — nearest-neighbor group ordering, within-group fill path coverage
-- **WaterSourceFinder** — BFS water search, blocked water handling, null when unreachable
-- **PetBowlPlanner** — standing position selection and nearest-first bowl ordering
+- **Models**: TileInfo equality/hashing, CropGroup contains, WateringAction targets and slicing
+- **Grid and search**: TileGridBase caching and bounds, GridSearch distances, goals, and straight paths, Pathfinder, Reachability, WalkDistances
+- **Planning**: CoverPlanner and StandOrderer, CropGrouper (both modes), RoutePlanner segment ordering and 2-opt, PetBowlPlanner insertion, RefillPlanner, WaterSourceFinder
+- **End to end** (`Planning/PlanningScenarioTests`): ASCII farm fixtures planned by `WateringPlanner` and walked by `RouteSimulator`, asserting every reachable crop is watered once and recording stands, path tiles, refills, and planning time against the pre-1.5 baseline stored in the test
+- **State machine** (`Bot/BotControllerTests`): `BotController` driven by `FakeBotEnvironment`, covering refills, path failures, finish order, exhaustion, and every interrupt
+- **Translations**: every locale's keys are a subset of `default.json`
+
+When changing a planner, run the scenario tests with `--logger "console;verbosity=detailed"` to see the metrics for every fixture next to the baseline.
+
+## Translations
+
+`WaterBot/i18n/default.json` is the source of every key. The other locales translate the `process.*` messages only; SMAPI falls back to `default.json` for anything a locale doesn't have, so the config menu labels show in English. That is intended: add config translations when a translator volunteers, not machine translations. `TranslationTests` fails if a locale has a key that `default.json` doesn't.
 
 ## Smoketest
 
-Functional smoke test checklist (manual — requires running the game):
+Functional smoke test checklist (manual, requires running the game):
 
 - Start game, load save with crops
 - Right-click crop with watering can → bot starts, waters all crops
@@ -46,3 +53,12 @@ Functional smoke test checklist (manual — requires running the game):
 - Test with `RefillOnFinish = true`
 - Test with `RedoPathOnRefill = true`
 - Test in greenhouse (non-farm location)
+- Garden pots with dry crops are watered
+- Pet bowl gets filled (sprite shows water) and is visited where it is cheapest, not always last
+- `ReturnToStart = true`: farmer walks back to the start tile, also after a `RefillOnFinish` refill
+- Bind `StartKey`, press it holding the watering can: bot starts without clicking a crop
+- Fence off some crops: "N Crops Out of Reach" message, bot never walks toward them
+- Open a menu, or trigger an event, mid-run: bot stops and leaves the farmer to the game
+- Run past 1:50 AM: bot stops with a message
+- Large farm needing several cans: refills happen at planned points, not only when the can is empty
+- Split-screen: each player can run their own bot at the same time

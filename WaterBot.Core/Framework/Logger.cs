@@ -2,7 +2,7 @@ namespace WaterBot.Framework;
 
 /// <summary>
 /// Static logging wrapper. Delegates to a configured log action (typically SMAPI's IMonitor).
-/// Safe to call even when no monitor is configured (e.g., in unit tests) — calls are silently ignored.
+/// Safe to call even when no monitor is configured (e.g., in unit tests); calls are silently ignored.
 /// </summary>
 internal static class Logger
 {
@@ -18,12 +18,12 @@ internal static class Logger
     internal const int LevelError = 4;
 
     /// <summary>
-    /// Configure the logging backend. Call once during mod entry.
+    /// Configure the logging backend, replacing any previous one.
     /// The action receives (message, logLevel) where logLevel matches SMAPI's LogLevel enum.
     /// </summary>
     public static void SetLogAction(Action<string, int> logAction)
     {
-        _logAction ??= logAction;
+        _logAction = logAction;
     }
 
     /// <summary>Log a message at the specified level.</summary>

@@ -60,22 +60,41 @@ public class PetBowlPlannerTests
     }
 
     [Fact]
-    public void PlanBowlActions_OrdersNearestFirstAndSkipsEnclosed()
+    public void InsertIntoRoute_PutsBowlWhereItAddsLeastWalking()
     {
-        var grid = new MockTileGrid(new char[,]
+        // Bowl P sits next to the first stop, so it belongs at the start, not after the far stop
+        var grid = MockTileGrid.FromRows(new[] { ".P.........." });
+        var stops = new List<WateringAction>
         {
-            { '.', '#', '.', '.', '#', '.', '#' },
-            { '.', '.', '.', '.', '.', '.', '#' },
-            { '#', '#', '#', '#', '#', '#', '#' }
-        });
-        var far = new Point[] { new(4, 0) };
-        var near = new Point[] { new(1, 0) };
-        var enclosed = new Point[] { new(6, 2) };
+            new(new Point(2, 0), new[] { new Point(3, 0) }, WateringAction.ActionType.Water),
+            new(new Point(10, 0), new[] { new Point(11, 0) }, WateringAction.ActionType.Water),
+        };
 
-        var result = PetBowlPlanner.PlanBowlActions(new[] { far, near, enclosed }, new Point(0, 1), grid);
+        var route = PetBowlPlanner.InsertIntoRoute(stops, new[] { new[] { new Point(1, 0) } }, new Point(0, 0), end: null, grid, canStand: null, new WalkDistances(grid));
 
-        Assert.Equal(2, result.Count);
-        Assert.Contains(new Point(1, 0), result[0].Targets);
-        Assert.Contains(new Point(4, 0), result[1].Targets);
+        Assert.Equal(3, route.Count);
+        Assert.Equal(new Point(1, 0), Assert.Single(route[0].Targets));
+        Assert.Equal(new Point(0, 0), route[0].StandPosition);
+    }
+
+    [Fact]
+    public void InsertIntoRoute_SkipsBowlWithNoReachableStand()
+    {
+        var grid = MockTileGrid.FromRows(new[] { "..#P#", "..###" });
+        var stops = new List<WateringAction> { new(new Point(0, 0), new[] { new Point(1, 0) }, WateringAction.ActionType.Water) };
+
+        var route = PetBowlPlanner.InsertIntoRoute(stops, new[] { new[] { new Point(3, 0) } }, new Point(0, 0), end: null, grid, canStand: null, new WalkDistances(grid));
+
+        Assert.Single(route);
+    }
+
+    [Fact]
+    public void Candidates_FilteredByCanStand()
+    {
+        var grid = MockTileGrid.FromRows(new[] { ".P." });
+
+        var candidates = PetBowlPlanner.Candidates(new[] { new Point(1, 0) }, grid, canStand: p => p.X == 2);
+
+        Assert.Equal(new Point(2, 0), Assert.Single(candidates).StandPosition);
     }
 }

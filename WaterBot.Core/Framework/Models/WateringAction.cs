@@ -3,7 +3,8 @@ using Microsoft.Xna.Framework;
 namespace WaterBot.Framework.Models;
 
 /// <summary>
-/// Represents a position to stand at and a queue of tile positions to water or refill from there.
+/// One planned stop: where to stand and which tiles to water or refill from there.
+/// Read-only; the bot controller tracks its own progress through the targets.
 /// </summary>
 internal sealed class WateringAction
 {
@@ -20,37 +21,18 @@ internal sealed class WateringAction
     /// <summary>The type of action (water crops or refill can).</summary>
     public ActionType Type { get; }
 
-    /// <summary>Remaining target tiles to act on.</summary>
-    public Queue<Point> Targets { get; }
-
-    /// <summary>Whether all targets have been processed.</summary>
-    public bool IsComplete => Targets.Count == 0;
-
-    public WateringAction(Point standPosition, ActionType type)
-    {
-        StandPosition = standPosition;
-        Type = type;
-        Targets = new Queue<Point>();
-    }
+    /// <summary>Target tiles to act on, in order.</summary>
+    public IReadOnlyList<Point> Targets { get; }
 
     public WateringAction(Point standPosition, IEnumerable<Point> targets, ActionType type)
     {
         StandPosition = standPosition;
         Type = type;
-        Targets = new Queue<Point>(targets);
+        Targets = targets.ToArray();
     }
 
-    /// <summary>
-    /// Dequeue the next target tile, or return null if all targets are complete.
-    /// </summary>
-    public Point? TryDequeueTarget()
-    {
-        return Targets.Count > 0 ? Targets.Dequeue() : null;
-    }
+    /// <summary>A copy of this action limited to a range of its targets, used to split a stand around a refill.</summary>
+    public WateringAction Slice(int start, int count) => new(StandPosition, Targets.Skip(start).Take(count), Type);
 
-    /// <summary>Add a target tile to the end of the queue.</summary>
-    public void EnqueueTarget(Point target)
-    {
-        Targets.Enqueue(target);
-    }
+    public override string ToString() => $"{Type} at ({StandPosition.X},{StandPosition.Y}) x{Targets.Count}";
 }

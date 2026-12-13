@@ -47,7 +47,7 @@ public class WaterSourceFinderTests
         var result = WaterSourceFinder.FindNearest(new Point(0, 0), grid);
 
         Assert.NotNull(result);
-        // Should stand on (1,0) — the last walkable tile before the blocked water
+        // Should stand on (1,0), the last walkable tile before the blocked water
         Assert.Equal(new Point(1, 0), result.StandPosition);
     }
 
@@ -73,13 +73,10 @@ public class WaterSourceFinderTests
             { '.', '#', '~' }
         });
 
-        // BFS can't reach water because wall blocks the only path
-        // (only orthogonal expansion, and blocked tiles stop expansion)
+        // In a single row the wall is the only way through, and the search never enters a
+        // blocked tile that isn't water, so the water beyond it is out of reach.
         var result = WaterSourceFinder.FindNearest(new Point(0, 0), grid);
 
-        // Water IS reachable because BFS expands to water tiles even if blocked
-        // The water tile '~' is walkable, but '#' blocks. BFS won't expand through '#'.
-        // However, water behind a wall in a 1-row grid means there's no path around.
         Assert.Null(result);
     }
 
@@ -94,7 +91,28 @@ public class WaterSourceFinderTests
 
         var result = WaterSourceFinder.FindNearest(new Point(0, 0), grid);
 
+        // The water tile is walkable, so the farmer stands on it and refills from it
         Assert.NotNull(result);
+        Assert.Equal(new Point(2, 0), result.StandPosition);
+        Assert.Equal(new Point(2, 0), Assert.Single(result.Targets));
     }
 
+    [Fact]
+    public void FindAll_ReturnsEveryReachableSourceWithAWalkableStand()
+    {
+        var grid = new MockTileGrid(new char[,]
+        {
+            { 'W', '.', '.', '~' },
+            { '#', '.', '#', '#' },
+            { 'W', '#', '.', '.' }
+        });
+
+        var sources = WaterSourceFinder.FindAll(new Point(1, 1), grid);
+
+        Assert.Equal(2, sources.Count);
+        Assert.Contains(new WaterSource(new Point(0, 0), new Point(1, 0)), sources);
+        Assert.Contains(new WaterSource(new Point(3, 0), new Point(3, 0)), sources);
+        foreach (var source in sources)
+            Assert.False(grid.GetOrQuery(source.Stand.X, source.Stand.Y).IsBlocked);
+    }
 }

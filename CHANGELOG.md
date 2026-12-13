@@ -1,3 +1,38 @@
+# v1.5.0
+
+🚀 New Feature
+
+- Fills pet bowls, slotted into the route where they add the least walking.
+- Optionally walks you back to where you started.
+- Waters crops in garden pots.
+- Start key option to start the bot without clicking a crop.
+- Stamina reserve option.
+- Split-screen support: each player gets their own bot.
+- Crops you can't reach are skipped, and the bot tells you how many.
+
+⚡ Improvement
+
+- Fewer stops: one greedy cover picks where to stand, and crops within two tiles share a group.
+- Shorter walks: real walking distances, groups entered from the nearer end, and a 2-opt pass over the route.
+- Refills are planned up front at the cheapest point, using the water closest to the work.
+- Straighter paths between stops.
+
+🐛 Bug Fix
+
+- Already watered crops no longer start the bot.
+- Stops cleanly for events, menus, and late at night.
+- Stops instead of looping when a refill doesn't fill the can.
+
+# v1.4.0
+
+🚀 New Feature
+
+- Config options and a minimal cover grouping mode.
+
+🐛 Bug Fix
+
+- Performance improvements and a fix for the bot getting stuck.
+
 # v1.3.0
 
 🐛 Bug Fix

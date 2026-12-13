@@ -7,99 +7,99 @@ namespace WaterBot.Tests;
 
 public class RoutePlannerTests
 {
-    #region OrderGroups
+    #region OrderSegments
 
     [Fact]
-    public void OrderGroups_SingleGroup_ReturnsIt()
+    public void OrderSegments_Empty_ReturnsEmpty()
     {
-        var group = MakeGroup(new Point(5, 5));
-        var result = RoutePlanner.OrderGroups(new List<CropGroup> { group }, new Point(0, 0));
+        var grid = MockTileGrid.FromRows(new[] { "..." });
 
-        Assert.Single(result);
+        var result = RoutePlanner.OrderSegments(new List<RouteSegment>(), new Point(0, 0), end: null, new WalkDistances(grid));
+
+        Assert.Empty(result);
     }
 
     [Fact]
-    public void OrderGroups_NearestGroupFirst()
+    public void OrderSegments_ThreeInLine_VisitsInSpatialOrder()
     {
-        var far = MakeGroup(new Point(10, 10));
-        var near = MakeGroup(new Point(1, 1));
-        var mid = MakeGroup(new Point(5, 5));
+        var grid = MockTileGrid.FromRows(new[] { "............" });
+        var segments = new List<RouteSegment> { Segment(10, 0), Segment(2, 0), Segment(6, 0) };
 
-        var result = RoutePlanner.OrderGroups(
-            new List<CropGroup> { far, near, mid },
-            new Point(0, 0));
+        var result = RoutePlanner.OrderSegments(segments, new Point(0, 0), end: null, new WalkDistances(grid));
 
-        Assert.Equal(new Point(1, 1), result[0].Centroid);
+        Assert.Equal(new[] { 2, 6, 10 }, result.Select(s => s.Entry.X));
     }
 
     [Fact]
-    public void OrderGroups_ThreeGroupsInLine_SpatialOrder()
+    public void OrderSegments_EntersLongSegmentFromNearEnd()
     {
-        var a = MakeGroup(new Point(2, 0));
-        var b = MakeGroup(new Point(6, 0));
-        var c = MakeGroup(new Point(10, 0));
+        var grid = MockTileGrid.FromRows(new[] { "............" });
+        var segments = new List<RouteSegment> { Segment((2, 0), (6, 0), (10, 0)) };
 
-        var result = RoutePlanner.OrderGroups(
-            new List<CropGroup> { c, a, b },
-            new Point(0, 0));
+        var result = RoutePlanner.OrderSegments(segments, new Point(11, 0), end: null, new WalkDistances(grid));
 
-        Assert.Equal(new Point(2, 0), result[0].Centroid);
-        Assert.Equal(new Point(6, 0), result[1].Centroid);
-        Assert.Equal(new Point(10, 0), result[2].Centroid);
+        Assert.Equal(new Point(10, 0), Assert.Single(result).Entry);
+    }
+
+    [Fact]
+    public void OrderSegments_UsesWalkingDistanceAroundWalls()
+    {
+        // (2,0) is 2 tiles away by Manhattan but behind a wall; (0,4) is closer on foot
+        var grid = MockTileGrid.FromRows(new[]
+        {
+            ".#.",
+            ".#.",
+            ".#.",
+            ".#.",
+            "...",
+        });
+        var segments = new List<RouteSegment> { Segment(2, 0), Segment(0, 4) };
+
+        var result = RoutePlanner.OrderSegments(segments, new Point(0, 0), end: null, new WalkDistances(grid));
+
+        Assert.Equal(new Point(0, 4), result[0].Entry);
+    }
+
+    [Fact]
+    public void OrderSegments_ReturnToStart_ImprovesGreedyTour()
+    {
+        // Greedy from (5,0) goes to (6,0) then (0,0) then (11,0); with a return to (5,0) that
+        // crosses the field twice. 2-opt should never be worse than the greedy walk.
+        var grid = MockTileGrid.FromRows(new[] { "............" });
+        var segments = new List<RouteSegment> { Segment(0, 0), Segment(6, 0), Segment(11, 0) };
+        var distances = new WalkDistances(grid);
+        var start = new Point(5, 0);
+
+        var result = RoutePlanner.OrderSegments(segments, start, end: start, distances);
+
+        int length = distances.PathLength(start, result.Select(s => s.Entry).Append(start));
+        Assert.True(length <= 22, $"Tour length {length}");
     }
 
     #endregion
 
-    #region PlanWateringPath
+    #region PlanSegment
 
     [Fact]
-    public void PlanWateringPath_EveryCropInExactlyOneAction()
+    public void PlanSegment_EveryCropInExactlyOneStop()
     {
-        var grid = new MockTileGrid(new char[,]
+        var grid = MockTileGrid.FromRows(new[]
         {
-            { '.', 'C', 'C', '.' },
-            { 'C', 'C', 'C', 'C' },
-            { '.', 'C', 'C', '.' }
+            ".CC.",
+            "CCCC",
+            ".CC.",
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
-        Assert.Single(groups);
+        var segment = RoutePlanner.PlanSegment(Assert.Single(CropGrouper.GroupByAdjacency(grid.CropTiles)), grid)!;
 
-        var actions = RoutePlanner.PlanWateringPath(groups[0], new Point(0, 0), grid);
-
-        var allTargets = actions.SelectMany(a => a.Targets).ToList();
-        var cropPositions = grid.CropTiles.Select(t => t.Position).ToHashSet();
-
-        // Every crop should appear exactly once
-        Assert.Equal(cropPositions.Count, allTargets.Count);
-        Assert.Equal(cropPositions, allTargets.ToHashSet());
+        var targets = segment.Stops.SelectMany(a => a.Targets).ToList();
+        Assert.Equal(targets.Count, targets.Distinct().Count());
+        Assert.Equal(grid.CropTiles.Select(t => t.Position).ToHashSet(), targets.ToHashSet());
     }
 
     [Fact]
-    public void PlanWateringPath_StandingPositionsNotBlocked()
+    public void PlanSegment_MinimalCoverGroup_SingleStop()
     {
-        var grid = new MockTileGrid(new char[,]
-        {
-            { '.', '.', '.' },
-            { '.', 'C', '.' },
-            { '.', '.', '.' }
-        });
-
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
-        var actions = RoutePlanner.PlanWateringPath(groups[0], new Point(0, 0), grid);
-
-        foreach (var action in actions)
-        {
-            var standTile = grid.GetOrQuery(action.StandPosition.X, action.StandPosition.Y);
-            Assert.False(standTile.IsBlocked, $"Standing position ({action.StandPosition.X}, {action.StandPosition.Y}) is blocked");
-        }
-    }
-
-    [Fact]
-    public void PlanWateringPath_MinimalCoverGroup_SingleAction()
-    {
-        // A minimal cover group with a standing center should produce one action
-        var center = new TileInfo(1, 1, false, false, false);
         var tiles = new List<TileInfo>
         {
             new(0, 0, false, false, true),
@@ -107,47 +107,49 @@ public class RoutePlannerTests
             new(2, 0, false, false, true),
             new(1, 1, false, false, true)
         };
-        var group = new CropGroup(tiles, standingCenter: center);
+        var grid = MockTileGrid.FromRows(new[] { "CCC", ".C." });
 
-        var grid = new MockTileGrid(new char[,]
-        {
-            { 'C', 'C', 'C' },
-            { '.', 'C', '.' }
-        });
+        var segment = RoutePlanner.PlanSegment(new CropGroup(tiles, standingCenter: new Point(1, 1)), grid)!;
 
-        var actions = RoutePlanner.PlanWateringPath(group, new Point(0, 0), grid);
-
-        Assert.Single(actions);
-        Assert.Equal(new Point(1, 1), actions[0].StandPosition);
-        Assert.Equal(4, actions[0].Targets.Count);
+        var stop = Assert.Single(segment.Stops);
+        Assert.Equal(new Point(1, 1), stop.StandPosition);
+        Assert.Equal(4, stop.Targets.Count);
     }
 
     [Fact]
-    public void PlanWateringPath_BlockedCrop_StandsOnNeighbor()
+    public void PlanSegment_BlockedCrop_StandsOnNeighbor()
     {
-        // Crop on blocked tile — bot must stand on adjacent walkable tile
-        var grid = new MockTileGrid(new char[,]
-        {
-            { '.', '.', '.' },
-            { '.', 'X', '.' },
-            { '.', '.', '.' }
-        });
+        var grid = MockTileGrid.FromRows(new[] { "...", ".X.", "..." });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
-        var actions = RoutePlanner.PlanWateringPath(groups[0], new Point(0, 0), grid);
+        var segment = RoutePlanner.PlanSegment(Assert.Single(CropGrouper.GroupByAdjacency(grid.CropTiles)), grid)!;
 
-        foreach (var action in actions)
-        {
-            var standTile = grid.GetOrQuery(action.StandPosition.X, action.StandPosition.Y);
-            Assert.False(standTile.IsBlocked);
-        }
+        var stop = Assert.Single(segment.Stops);
+        Assert.False(grid.GetOrQuery(stop.StandPosition.X, stop.StandPosition.Y).IsBlocked);
+    }
+
+    [Fact]
+    public void PlanSegment_NoReachableStand_ReturnsNull()
+    {
+        var grid = MockTileGrid.FromRows(new[] { "###", "#X#", "###" });
+
+        Assert.Null(RoutePlanner.PlanSegment(new CropGroup(grid.CropTiles.ToList()), grid));
+    }
+
+    [Fact]
+    public void PlanSegment_DisconnectedClusters_BothCovered()
+    {
+        var tiles = new List<TileInfo> { new(0, 0, false, false, true), new(9, 0, false, false, true) };
+        var grid = MockTileGrid.FromRows(new[] { "C........C" });
+
+        var segment = RoutePlanner.PlanSegment(new CropGroup(tiles), grid)!;
+
+        Assert.Equal(2, segment.Stops.Count);
     }
 
     #endregion
 
-    private static CropGroup MakeGroup(Point centroid)
-    {
-        var tile = new TileInfo(centroid.X, centroid.Y, false, false, true);
-        return new CropGroup(new List<TileInfo> { tile });
-    }
+    private static RouteSegment Segment(int x, int y) => Segment((x, y));
+
+    private static RouteSegment Segment(params (int X, int Y)[] stands) =>
+        new(stands.Select(s => new WateringAction(new Point(s.X, s.Y), new[] { new Point(s.X, s.Y) }, WateringAction.ActionType.Water)).ToArray());
 }

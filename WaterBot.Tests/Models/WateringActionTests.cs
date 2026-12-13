@@ -7,55 +7,40 @@ namespace WaterBot.Tests.Models;
 public class WateringActionTests
 {
     [Fact]
-    public void TryDequeueTarget_ReturnsFifoOrder()
+    public void Targets_KeepInputOrder()
     {
         var action = new WateringAction(
             new Point(0, 0),
             new[] { new Point(1, 0), new Point(2, 0), new Point(3, 0) },
             WateringAction.ActionType.Water);
 
-        Assert.Equal(new Point(1, 0), action.TryDequeueTarget());
-        Assert.Equal(new Point(2, 0), action.TryDequeueTarget());
-        Assert.Equal(new Point(3, 0), action.TryDequeueTarget());
+        Assert.Equal(new[] { new Point(1, 0), new Point(2, 0), new Point(3, 0) }, action.Targets);
     }
 
     [Fact]
-    public void TryDequeueTarget_ReturnsNull_WhenEmpty()
+    public void Targets_AreCopied_SoLaterChangesToTheSourceDoNotLeakIn()
     {
-        var action = new WateringAction(new Point(0, 0), WateringAction.ActionType.Water);
-        Assert.Null(action.TryDequeueTarget());
+        var source = new List<Point> { new(1, 0) };
+        var action = new WateringAction(new Point(0, 0), source, WateringAction.ActionType.Water);
+
+        source.Add(new Point(2, 0));
+
+        Assert.Single(action.Targets);
     }
 
     [Fact]
-    public void IsComplete_TrueAfterAllDequeued()
+    public void Slice_KeepsStandAndTypeAndTakesRange()
     {
         var action = new WateringAction(
-            new Point(0, 0),
-            new[] { new Point(1, 0) },
+            new Point(4, 4),
+            new[] { new Point(3, 3), new Point(4, 3), new Point(5, 3) },
             WateringAction.ActionType.Water);
 
-        Assert.False(action.IsComplete);
-        action.TryDequeueTarget();
-        Assert.True(action.IsComplete);
-    }
+        var tail = action.Slice(1, 2);
 
-    [Fact]
-    public void EnqueueTarget_AddsToEnd()
-    {
-        var action = new WateringAction(new Point(0, 0), WateringAction.ActionType.Water);
-        action.EnqueueTarget(new Point(5, 5));
-        action.EnqueueTarget(new Point(6, 6));
-
-        Assert.Equal(new Point(5, 5), action.TryDequeueTarget());
-        Assert.Equal(new Point(6, 6), action.TryDequeueTarget());
-        Assert.Null(action.TryDequeueTarget());
-    }
-
-    [Fact]
-    public void StandPosition_StoredCorrectly()
-    {
-        var action = new WateringAction(new Point(7, 3), WateringAction.ActionType.Refill);
-        Assert.Equal(new Point(7, 3), action.StandPosition);
-        Assert.Equal(WateringAction.ActionType.Refill, action.Type);
+        Assert.Equal(new Point(4, 4), tail.StandPosition);
+        Assert.Equal(WateringAction.ActionType.Water, tail.Type);
+        Assert.Equal(new[] { new Point(4, 3), new Point(5, 3) }, tail.Targets);
+        Assert.Equal(3, action.Targets.Count);
     }
 }

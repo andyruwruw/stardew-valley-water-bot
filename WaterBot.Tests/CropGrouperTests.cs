@@ -19,7 +19,7 @@ public class CropGrouperTests
             { '.', '.', '.' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
         Assert.Single(groups);
         Assert.Single(groups[0].Tiles);
@@ -34,7 +34,7 @@ public class CropGrouperTests
             { 'C', 'C' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
         Assert.Single(groups);
         Assert.Equal(4, groups[0].Tiles.Count);
@@ -48,7 +48,7 @@ public class CropGrouperTests
             { 'C', '.', '.', '.', 'C' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
         Assert.Equal(2, groups.Count);
         Assert.Single(groups[0].Tiles);
@@ -66,16 +66,16 @@ public class CropGrouperTests
             { 'C', 'C', 'C' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
         Assert.Single(groups);
         Assert.Equal(5, groups[0].Tiles.Count);
     }
 
     [Fact]
-    public void Adjacency_DiagonalOnly_SeparateGroups()
+    public void Adjacency_DiagonalOnly_OneGroup()
     {
-        // Diagonal crops are NOT connected in 4-connected adjacency
+        // One stand reaches all 8 surrounding tiles, so diagonal crops belong together
         var grid = new MockTileGrid(new char[,]
         {
             { 'C', '.', '.' },
@@ -83,9 +83,9 @@ public class CropGrouperTests
             { '.', '.', 'C' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
-        Assert.Equal(3, groups.Count);
+        Assert.Single(groups);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class CropGrouperTests
             { 'C' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
         Assert.Single(groups);
         Assert.Equal(4, groups[0].Tiles.Count);
@@ -114,7 +114,7 @@ public class CropGrouperTests
             { '.', '.' }
         });
 
-        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles, grid);
+        var groups = CropGrouper.GroupByAdjacency(grid.CropTiles);
 
         Assert.Empty(groups);
     }
@@ -171,9 +171,71 @@ public class CropGrouperTests
 
         foreach (var group in groups)
         {
-            if (group.StandingCenter is not null)
-                Assert.False(group.StandingCenter.IsBlocked);
+            var stand = Assert.NotNull(group.StandingCenter);
+            Assert.False(grid.GetOrQuery(stand.X, stand.Y).IsBlocked);
         }
+    }
+
+    [Fact]
+    public void MinimalCover_CropWithEveryNeighborBlocked_LeftOut()
+    {
+        var grid = new MockTileGrid(new char[,]
+        {
+            { '#', '#', '#', '.', 'C' },
+            { '#', 'X', '#', '.', '.' },
+            { '#', '#', '#', '.', '.' }
+        });
+
+        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid);
+
+        var covered = groups.SelectMany(g => g.Tiles).Select(t => t.Position).ToList();
+        Assert.Equal(new Point(4, 0), Assert.Single(covered));
+    }
+
+    [Fact]
+    public void MinimalCover_CanStandFilter_RespectsReachability()
+    {
+        var grid = new MockTileGrid(new char[,]
+        {
+            { '.', 'C', '.' }
+        });
+
+        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid, canStand: p => p == new Point(2, 0));
+
+        Assert.Equal(new Point(2, 0), Assert.Single(groups).StandingCenter);
+    }
+
+    #endregion
+
+    #region Both modes
+
+    public static IEnumerable<object[]> Layouts => new[]
+    {
+        new object[] { new[] { "CC.CC", "C...C", "CC.CC" } },
+        new object[] { new[] { "C.C.C.", ".C.C.C", "C.C.C." } },
+        new object[] { new[] { "CCCCCC", "CCCCCC", "......", "......", "CCX.CC" } },
+    };
+
+    [Theory]
+    [MemberData(nameof(Layouts))]
+    public void BothModes_GroupsAreDisjointAndCoverEveryCrop(string[] rows)
+    {
+        var grid = MockTileGrid.FromRows(rows);
+
+        foreach (var groups in new[] { CropGrouper.GroupByAdjacency(grid.CropTiles), CropGrouper.GroupByMinimalCover(grid.CropTiles, grid) })
+        {
+            var positions = groups.SelectMany(g => g.Tiles).Select(t => t.Position).ToList();
+            Assert.Equal(positions.Count, positions.Distinct().Count());
+            Assert.Equal(grid.CropTiles.Select(t => t.Position).ToHashSet(), positions.ToHashSet());
+        }
+    }
+
+    [Fact]
+    public void Adjacency_OneTileGap_OneGroup()
+    {
+        var grid = MockTileGrid.FromRows(new[] { "CC.CC" });
+
+        Assert.Single(CropGrouper.GroupByAdjacency(grid.CropTiles));
     }
 
     #endregion

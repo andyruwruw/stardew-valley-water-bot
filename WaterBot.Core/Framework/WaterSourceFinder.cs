@@ -36,4 +36,36 @@ internal static class WaterSourceFinder
 
         return new WateringAction(standPos, new[] { water }, WateringAction.ActionType.Refill);
     }
+
+    /// <summary>
+    /// Every reachable water source, one per stand tile, so a planner can pick a source by where the
+    /// work is rather than by where the farmer happens to be.
+    /// </summary>
+    public static List<WaterSource> FindAll(Point start, ITileGrid grid, int maxDistance = Reachability.DefaultMaxDistance)
+    {
+        var result = GridSearch.Run(
+            start,
+            grid,
+            canEnter: tile => !tile.IsBlocked || tile.IsWaterSource,
+            maxDistance: maxDistance);
+
+        var sources = new List<WaterSource>();
+        var stands = new HashSet<Point>();
+
+        foreach (var position in result.Distances.Keys)
+        {
+            var tile = grid.GetOrQuery(position.X, position.Y);
+            if (!tile.IsWaterSource)
+                continue;
+
+            Point? stand = tile.IsBlocked
+                ? grid.GetOrthogonalNeighbors(position).Where(n => !n.IsBlocked && result.Reached(n.Position)).Select(n => (Point?)n.Position).FirstOrDefault()
+                : position;
+
+            if (stand is Point standPos && stands.Add(standPos))
+                sources.Add(new WaterSource(position, standPos));
+        }
+
+        return sources;
+    }
 }

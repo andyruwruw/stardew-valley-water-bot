@@ -4,8 +4,7 @@ namespace WaterBot.Framework.Models;
 
 /// <summary>
 /// Represents a single map tile with its static properties.
-/// Coordinates and blocking/water-source status are immutable after construction.
-/// <see cref="NeedsWatering"/> is mutable — the bot marks tiles as handled during operation.
+/// Immutable after construction; the bot re-checks live game state instead of updating tiles.
 /// </summary>
 internal sealed class TileInfo : IEquatable<TileInfo>
 {
@@ -21,8 +20,8 @@ internal sealed class TileInfo : IEquatable<TileInfo>
     /// <summary>Whether this tile can refill a watering can (water body).</summary>
     public bool IsWaterSource { get; }
 
-    /// <summary>Whether this tile has an unwatered crop. Set to false by the bot after watering.</summary>
-    public bool NeedsWatering { get; set; }
+    /// <summary>Whether this tile had an unwatered crop when the grid was scanned.</summary>
+    public bool NeedsWatering { get; }
 
     /// <summary>This tile's position as a <see cref="Point"/>.</summary>
     public Point Position => new(X, Y);

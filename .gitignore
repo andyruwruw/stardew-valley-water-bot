@@ -375,3 +375,5 @@ Temporary Items
 # Agent handoff docs (session-specific, not for version control)
 HANDOFF.md
 documentation/IMPROVEMENT_PLAN.md
+# SMAPI logs
+LOGS.txt

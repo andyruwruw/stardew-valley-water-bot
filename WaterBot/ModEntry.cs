@@ -24,6 +24,7 @@ public class ModEntry : Mod
     public override void Entry(IModHelper helper)
     {
         _config = helper.ReadConfig<ModConfig>();
+        _config.Validate();
         Logger.SetLogAction((msg, level) => Monitor.Log(msg, (LogLevel)level));
 
         _bots = new PerScreen<WateringBot>(() => new WateringBot(helper, _config));
@@ -39,7 +40,7 @@ public class ModEntry : Mod
         helper.Events.Input.ButtonPressed += OnButtonPressed;
         helper.Events.GameLoop.UpdateTicked += (_, _) => _bots.Value.Update();
         helper.Events.Player.Warped += OnWarped;
-        helper.Events.GameLoop.GameLaunched += (_, _) => SetUpConfigMenu();
+        helper.Events.GameLoop.GameLaunched += (_, _) => new ConfigMenu(helper, ModManifest, _config).Register();
     }
 
     /// <summary>
@@ -89,6 +90,12 @@ public class ModEntry : Mod
             Logger.Debug("Trigger: player right-clicked crop with watering can.");
             bot.Start(Game1.player);
         }
+        else if (_config.StartKey.JustPressed() && Context.IsPlayerFree && Game1.player.CurrentTool is WateringCan)
+        {
+            Helper.Input.SuppressActiveKeybinds(_config.StartKey);
+            Logger.Debug("Trigger: start key pressed with watering can.");
+            bot.Start(Game1.player);
+        }
     }
 
     /// <summary>
@@ -108,68 +115,5 @@ public class ModEntry : Mod
         var tile = new Point((int)(toolLocation.X / 64), (int)(toolLocation.Y / 64));
 
         return HoeDirtLookup.NeedsWatering(location, tile);
-    }
-
-    private void SetUpConfigMenu()
-    {
-        var api = Helper.ModRegistry.GetApi<IGenericModConfigMenuApi>("spacechase0.GenericModConfigMenu");
-        if (api is null)
-            return;
-
-        api.Register(
-            mod: ModManifest,
-            reset: _config.ResetToDefaults,
-            save: () => Helper.WriteConfig(_config)
-        );
-
-        api.AddBoolOption(
-            mod: ModManifest,
-            name: () => Helper.Translation.Get("config.use_small_grouping.name"),
-            tooltip: () => Helper.Translation.Get("config.use_small_grouping.desc"),
-            getValue: () => _config.UseSmallGrouping,
-            setValue: value => _config.UseSmallGrouping = value
-        );
-
-        api.AddBoolOption(
-            mod: ModManifest,
-            name: () => Helper.Translation.Get("config.refill_on_finish.name"),
-            tooltip: () => Helper.Translation.Get("config.refill_on_finish.desc"),
-            getValue: () => _config.RefillOnFinish,
-            setValue: value => _config.RefillOnFinish = value
-        );
-
-        api.AddNumberOption(
-            mod: ModManifest,
-            name: () => Helper.Translation.Get("config.refill_if_lower.name"),
-            tooltip: () => Helper.Translation.Get("config.refill_if_lower.desc"),
-            getValue: () => _config.RefillIfLower,
-            setValue: value => _config.RefillIfLower = value,
-            min: 0,
-            max: 100
-        );
-
-        api.AddBoolOption(
-            mod: ModManifest,
-            name: () => Helper.Translation.Get("config.redo_path_on_refill.name"),
-            tooltip: () => Helper.Translation.Get("config.redo_path_on_refill.desc"),
-            getValue: () => _config.RedoPathOnRefill,
-            setValue: value => _config.RedoPathOnRefill = value
-        );
-
-        api.AddBoolOption(
-            mod: ModManifest,
-            name: () => Helper.Translation.Get("config.water_pet_bowl.name"),
-            tooltip: () => Helper.Translation.Get("config.water_pet_bowl.desc"),
-            getValue: () => _config.WaterPetBowl,
-            setValue: value => _config.WaterPetBowl = value
-        );
-
-        api.AddBoolOption(
-            mod: ModManifest,
-            name: () => Helper.Translation.Get("config.return_to_start.name"),
-            tooltip: () => Helper.Translation.Get("config.return_to_start.desc"),
-            getValue: () => _config.ReturnToStart,
-            setValue: value => _config.ReturnToStart = value
-        );
     }
 }

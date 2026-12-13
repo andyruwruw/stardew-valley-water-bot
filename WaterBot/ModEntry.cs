@@ -3,7 +3,6 @@ using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
-using StardewValley.TerrainFeatures;
 using StardewValley.Tools;
 using WaterBot.Framework;
 
@@ -77,34 +76,21 @@ public class ModEntry : Mod
 
     /// <summary>
     /// Check whether the player is holding a watering can and the cursor is over
-    /// a tile with a living crop that needs watering. No reflection needed — just
-    /// check the tile under the tool location directly.
+    /// a tile (ground or garden pot) with a dry, living crop that needs watering.
     /// </summary>
     private static bool IsPlayerWateringCrop()
     {
         var player = Game1.player;
-        if (player?.CurrentTool is not WateringCan)
+        if (player?.CurrentTool is not WateringCan || Game1.currentLocation is not GameLocation location)
             return false;
 
         // Get the tile the player is targeting
         var mousePos = Utility.PointToVector2(Game1.getMousePosition())
             + new Vector2(Game1.viewport.X, Game1.viewport.Y);
         var toolLocation = player.GetToolLocation(mousePos);
-        int tileX = (int)(toolLocation.X / 64);
-        int tileY = (int)(toolLocation.Y / 64);
+        var tile = new Point((int)(toolLocation.X / 64), (int)(toolLocation.Y / 64));
 
-        var tileVec = new Vector2(tileX, tileY);
-
-        if (Game1.currentLocation?.terrainFeatures.TryGetValue(tileVec, out var feature) != true)
-            return false;
-
-        if (feature is not HoeDirt { crop: Crop crop } || crop.dead.Value)
-            return false;
-
-        // Needs watering: still growing, or fully grown with days remaining, or regrows
-        return (crop.fullyGrown.Value && crop.dayOfCurrentPhase.Value > 0)
-            || (crop.currentPhase.Value < crop.phaseDays.Count - 1)
-            || crop.RegrowsAfterHarvest();
+        return HoeDirtLookup.NeedsWatering(location, tile);
     }
 
     private void SetUpConfigMenu()

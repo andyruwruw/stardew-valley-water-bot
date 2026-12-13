@@ -1,6 +1,5 @@
 using Microsoft.Xna.Framework;
 using StardewValley;
-using StardewValley.TerrainFeatures;
 using WaterBot.Framework.Models;
 
 namespace WaterBot.Framework;
@@ -22,6 +21,8 @@ internal sealed class TileGrid : ITileGrid
     };
 
     private readonly Dictionary<Point, TileInfo> _tiles = new();
+    private readonly List<TileInfo> _cropTiles = new();
+    private readonly HashSet<Point> _cropPositions = new();
     private GameLocation _location = null!;
 
     /// <summary>Map width in tiles (columns).</summary>
@@ -30,8 +31,8 @@ internal sealed class TileGrid : ITileGrid
     /// <summary>Map height in tiles (rows).</summary>
     public int Height { get; private set; }
 
-    /// <summary>All tiles that have an unwatered crop.</summary>
-    public List<TileInfo> CropTiles { get; } = new();
+    /// <summary>All tiles that have an unwatered crop, each listed once. Populated by <see cref="Load"/>.</summary>
+    public IReadOnlyList<TileInfo> CropTiles => _cropTiles;
 
     /// <summary>
     /// Scan the given location for crop tiles and their neighborhoods.
@@ -41,27 +42,24 @@ internal sealed class TileGrid : ITileGrid
     {
         _location = location;
         _tiles.Clear();
-        CropTiles.Clear();
+        _cropTiles.Clear();
+        _cropPositions.Clear();
 
         Width = location.map.Layers[0].LayerWidth;
         Height = location.map.Layers[0].LayerHeight;
 
-        // Pass 1: find all crop tiles by iterating terrain features (not all W×H tiles)
-        foreach (var pair in location.terrainFeatures.Pairs)
+        // Pass 1: find all crop tiles in tilled ground and garden pots (not all W×H tiles)
+        foreach (var (position, hoeDirt) in HoeDirtLookup.EnumerateHoeDirt(location))
         {
-            int x = (int)pair.Key.X;
-            int y = (int)pair.Key.Y;
+            if (!HoeDirtLookup.NeedsWatering(hoeDirt) || !_cropPositions.Add(position))
+                continue;
 
-            if (pair.Value is HoeDirt hoeDirt && CropNeedsWatering(hoeDirt))
-            {
-                var tile = GetOrCreateTile(x, y);
-                CropTiles.Add(tile);
-            }
+            _cropTiles.Add(GetOrCreateTile(position.X, position.Y));
         }
 
         // Pass 2: scan the 8 neighbors of every crop tile so algorithms have
         // passability/water-source data for standing position selection
-        foreach (var cropTile in CropTiles.ToArray())
+        foreach (var cropTile in _cropTiles)
         {
             foreach (var offset in AllOffsets)
             {
@@ -135,23 +133,6 @@ internal sealed class TileGrid : ITileGrid
         return _location.CanRefillWateringCanOnTile(x, y);
     }
 
-    /// <summary>Check whether a HoeDirt tile has a crop that needs watering.</summary>
-    private static bool CropNeedsWatering(HoeDirt hoeDirt)
-    {
-        // state 0 = dry, non-zero = already watered
-        if (hoeDirt.state.Value != 0)
-            return false;
-
-        var crop = hoeDirt.crop;
-        if (crop == null || crop.dead.Value)
-            return false;
-
-        // Needs watering if: still growing, or fully grown but has days remaining, or regrows after harvest
-        return (crop.fullyGrown.Value && crop.dayOfCurrentPhase.Value > 0)
-            || (crop.currentPhase.Value < crop.phaseDays.Count - 1)
-            || crop.RegrowsAfterHarvest();
-    }
-
     /// <summary>Get a tile from the cache, or create and cache it.</summary>
     private TileInfo GetOrCreateTile(int x, int y)
     {
@@ -168,21 +149,11 @@ internal sealed class TileGrid : ITileGrid
         bool isBlocked = QueryIsBlocked(x, y);
         bool isWaterSource = QueryIsWaterSource(x, y);
 
-        // Check if this tile needs watering (may be a crop tile discovered via neighbor scan)
-        bool needsWatering = false;
-        var vec = new Vector2(x, y);
-        if (_location.terrainFeatures.TryGetValue(vec, out var feature) && feature is HoeDirt hoeDirt)
-            needsWatering = CropNeedsWatering(hoeDirt);
+        var position = new Point(x, y);
+        bool needsWatering = _cropPositions.Contains(position);
 
         var tile = new TileInfo(x, y, isBlocked, isWaterSource, needsWatering);
-        _tiles[new Point(x, y)] = tile;
-
-        // If we discovered an unwatered crop via neighbor scan that wasn't in the initial pass, add it.
-        // List.Contains uses TileInfo.Equals (value equality on X, Y) so this correctly detects duplicates
-        // even though `tile` is a newly created object.
-        if (needsWatering && !CropTiles.Contains(tile))
-            CropTiles.Add(tile);
-
+        _tiles[position] = tile;
         return tile;
     }
 }

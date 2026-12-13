@@ -25,9 +25,6 @@ internal sealed class FarmerMover
     /// <summary>Whether the mover is currently guiding the farmer along a path.</summary>
     public bool IsMoving => _active;
 
-    /// <summary>Whether the arrival callback fired during the current game tick.</summary>
-    public bool ArrivedThisTick { get; private set; }
-
     /// <summary>
     /// Compute a path from the farmer's current position to the target tile and start following it.
     /// Calls <paramref name="onArrival"/> when the farmer reaches the target (or immediately if already there).
@@ -40,7 +37,6 @@ internal sealed class FarmerMover
         _onArrival = onArrival;
         _onPathFailed = onPathFailed;
         _stuckTicks = 0;
-        ArrivedThisTick = false;
 
         var farmer = Game1.player;
         var start = farmer.TilePoint;
@@ -88,8 +84,6 @@ internal sealed class FarmerMover
     /// </summary>
     public void Update()
     {
-        ArrivedThisTick = false;
-
         if (!_active)
             return;
 
@@ -140,7 +134,6 @@ internal sealed class FarmerMover
 
     private void Arrive()
     {
-        ArrivedThisTick = true;
         _active = false;
         var callback = _onArrival;
         _onArrival = null;

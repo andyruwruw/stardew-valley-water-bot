@@ -13,7 +13,7 @@ internal static class CropGrouper
     /// Group crop tiles by adjacency (4-connected). Tiles that share an orthogonal neighbor
     /// end up in the same group. Uses iterative DFS to avoid stack overflow on large farms.
     /// </summary>
-    public static List<CropGroup> GroupByAdjacency(List<TileInfo> cropTiles, ITileGrid grid)
+    public static List<CropGroup> GroupByAdjacency(IReadOnlyList<TileInfo> cropTiles, ITileGrid grid)
     {
         var groups = new List<CropGroup>();
         var cropPositions = new HashSet<Point>(cropTiles.Select(t => t.Position));
@@ -57,7 +57,7 @@ internal static class CropGrouper
     /// that can water the most uncovered crops (within 8-neighbor range), then removes
     /// those crops from the uncovered set. Produces fewer, larger groups.
     /// </summary>
-    public static List<CropGroup> GroupByMinimalCover(List<TileInfo> cropTiles, ITileGrid grid)
+    public static List<CropGroup> GroupByMinimalCover(IReadOnlyList<TileInfo> cropTiles, ITileGrid grid)
     {
         var groups = new List<CropGroup>();
         var uncovered = new HashSet<Point>(cropTiles.Select(t => t.Position));

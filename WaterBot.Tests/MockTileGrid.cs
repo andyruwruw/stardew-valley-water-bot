@@ -22,8 +22,10 @@ internal class MockTileGrid : ITileGrid
     public int Width { get; }
     public int Height { get; }
 
+    private readonly List<TileInfo> _cropTiles = new();
+
     /// <summary>All crop tiles in the grid.</summary>
-    public List<TileInfo> CropTiles { get; } = new();
+    public IReadOnlyList<TileInfo> CropTiles => _cropTiles;
 
     private static readonly Point[] OrthogonalOffsets = { new(0, -1), new(0, 1), new(-1, 0), new(1, 0) };
     private static readonly Point[] AllOffsets =
@@ -54,7 +56,7 @@ internal class MockTileGrid : ITileGrid
                 _tiles[new Point(x, y)] = tile;
 
                 if (needsWatering)
-                    CropTiles.Add(tile);
+                    _cropTiles.Add(tile);
             }
         }
     }

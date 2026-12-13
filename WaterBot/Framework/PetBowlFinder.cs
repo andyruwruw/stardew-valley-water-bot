@@ -33,4 +33,12 @@ internal static class PetBowlFinder
 
         return bowls;
     }
+
+    /// <summary>Get the pet bowl occupying a tile, or null if there is none.</summary>
+    public static PetBowl? GetBowlAt(GameLocation location, Point tile)
+    {
+        return location.buildings.OfType<PetBowl>().FirstOrDefault(bowl =>
+            tile.X >= bowl.tileX.Value && tile.X < bowl.tileX.Value + bowl.tilesWide.Value
+            && tile.Y >= bowl.tileY.Value && tile.Y < bowl.tileY.Value + bowl.tilesHigh.Value);
+    }
 }

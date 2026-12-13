@@ -21,6 +21,7 @@ WaterBot/                               The mod (references the game, SMAPI, and
 │   ├── FarmerMover.cs                  Waypoint-following movement via setMoving() (replaces PathFindController)
 │   ├── WateringAnimator.cs             Watering/refill animation encapsulation
 │   ├── TileGrid.cs                     Targeted map scanning, tile queries, neighbor lookups
+│   ├── HoeDirtLookup.cs                Finds HoeDirt in ground or garden pots, applies CropWateringRule
 │   └── PetBowlFinder.cs                Finds unwatered PetBowl buildings in a location
 └── i18n/
     ├── default.json                    English (16 keys)
@@ -35,8 +36,10 @@ WaterBot.Core/                          Game-free algorithms (no StardewValley o
     ├── RoutePlanner.cs                 Manhattan nearest-neighbor TSP + within-group fill paths
     ├── WaterSourceFinder.cs            BFS for nearest water source
     ├── PetBowlPlanner.cs               Standing position selection for pet bowls
+    ├── CropWateringRule.cs             The one "does this tile need water" rule (trigger + scan + re-check)
     ├── Logger.cs                       Static log wrapper (SMAPI IMonitor in the mod)
     └── Models/
+        ├── CropState.cs                Game-free snapshot of a dirt tile, input to CropWateringRule
         ├── TileInfo.cs                 Immutable tile data (x, y, flags as properties)
         ├── CropGroup.cs                Tile group with O(1) Contains, precomputed centroid
         └── WateringAction.cs           Stand position + target queue with nullable dequeue
@@ -55,7 +58,7 @@ Right-click crop with watering can
   → ModEntry.OnButtonPressed()
     → IsPlayerWateringCrop() validates trigger
       → WateringBot.Start()
-        1. TileGrid.Load()              — scan terrainFeatures for crops + neighbors
+        1. TileGrid.Load()              — scan ground and garden pots for crops (HoeDirtLookup) + neighbors
         2. CropGrouper.GroupBy*()       — cluster adjacent crops (DFS or set cover)
         3. RoutePlanner.OrderGroups()   — greedy nearest-neighbor by Manhattan distance
         4. RoutePlanner.PlanWateringPath() — DFS within first group → WateringAction list
@@ -87,7 +90,7 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 
 | Algorithm | Class | Method |
 |---|---|---|
-| Targeted map scan | `TileGrid` | `Load()` — iterates terrainFeatures, not all tiles |
+| Targeted map scan | `TileGrid` | `Load()` — iterates terrainFeatures and IndoorPot objects, not all tiles |
 | Iterative DFS grouping | `CropGrouper` | `GroupByAdjacency()` — all 4 directions, explicit stack |
 | Greedy set cover | `CropGrouper` | `GroupByMinimalCover()` — pick best standing position per round |
 | Nearest-neighbor TSP | `RoutePlanner` | `OrderGroups()` — Manhattan distance, no custom A* |

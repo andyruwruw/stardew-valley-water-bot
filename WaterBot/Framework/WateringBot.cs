@@ -2,6 +2,8 @@ using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
+using StardewValley.Buildings;
+using StardewValley.TerrainFeatures;
 using StardewValley.Tools;
 using WaterBot.Framework.Models;
 
@@ -117,9 +119,9 @@ internal sealed class WateringBot
         }
 
         _state = BotState.Walking;
-        _startTick = Game1.ticks;
         if (!resumed)
         {
+            _startTick = Game1.ticks;
             ShowMessage("process.start", HUDMessage.newQuest_type);
             Logger.Info("WateringBot: started.");
         }
@@ -179,16 +181,7 @@ internal sealed class WateringBot
 
         // Drive the mover each tick when walking
         if (_state is BotState.Walking or BotState.Refilling or BotState.ReturningHome)
-        {
             _mover.Update();
-
-            // If the mover fired an arrival callback this tick, the state machine
-            // already transitioned (e.g. to WaitingForAnimation). Don't process
-            // the switch below on the same tick — it would decrement the delay
-            // counter by 1 before the first real wait tick.
-            if (_mover.ArrivedThisTick)
-                return;
-        }
 
         switch (_state)
         {
@@ -276,7 +269,7 @@ internal sealed class WateringBot
         }
 
         var action = _currentActions[_currentActionIndex];
-        var target = action.TryDequeueTarget();
+        var target = DequeueLiveTarget(action);
 
         if (target is Point tile)
         {
@@ -527,6 +520,35 @@ internal sealed class WateringBot
 
         float pct = (float)can.WaterLeft / can.waterCanMax;
         return pct < _config.RefillIfLower * 0.01f;
+    }
+
+    /// <summary>
+    /// Dequeue the next target that still needs water, skipping tiles that changed since
+    /// planning (watered by another player, harvested, or a bowl already filled).
+    /// </summary>
+    private static Point? DequeueLiveTarget(WateringAction action)
+    {
+        while (action.TryDequeueTarget() is Point tile)
+        {
+            if (TargetStillNeedsWater(Game1.currentLocation, tile))
+                return tile;
+
+            Logger.Trace($"WateringBot: skipping ({tile.X},{tile.Y}), no longer needs water.");
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a planned target (crop, garden pot, or pet bowl tile) still needs water.</summary>
+    private static bool TargetStillNeedsWater(GameLocation location, Point tile)
+    {
+        if (HoeDirtLookup.GetHoeDirtAt(location, tile) is HoeDirt hoeDirt)
+            return HoeDirtLookup.NeedsWatering(hoeDirt);
+
+        if (PetBowlFinder.GetBowlAt(location, tile) is PetBowl bowl)
+            return !bowl.watered.Value;
+
+        return false;
     }
 
     /// <summary>

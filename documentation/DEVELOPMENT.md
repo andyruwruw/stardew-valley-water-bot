@@ -8,7 +8,7 @@ dotnet build WaterBot.sln
 
 ## Running Tests
 
-The project includes a unit test suite covering all algorithms (grouping, routing, pathfinding) and model classes. Tests use xUnit and run without any game dependency.
+The project includes a unit test suite covering all algorithms (grouping, routing, pathfinding) and model classes. Tests use xUnit and reference only `WaterBot.Core`, so they build and run without a game install (this is what CI does).
 
 ```bash
 # Run all tests
@@ -29,6 +29,7 @@ Tests cover:
 - **CropGrouper** — adjacency DFS (connected components, L-shapes, diagonals), greedy set cover
 - **RoutePlanner** — nearest-neighbor group ordering, within-group fill path coverage
 - **WaterSourceFinder** — BFS water search, blocked water handling, null when unreachable
+- **PetBowlPlanner** — standing position selection and nearest-first bowl ordering
 
 ## Smoketest
 

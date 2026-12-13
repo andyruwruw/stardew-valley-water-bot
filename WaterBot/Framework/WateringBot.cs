@@ -343,7 +343,7 @@ internal sealed class WateringBot
         {
             _bowlDone = true;
             var bowls = PetBowlFinder.FindUnwateredBowls(Game1.currentLocation);
-            var actions = PetBowlFinder.PlanBowlActions(bowls, Game1.player.TilePoint, _grid);
+            var actions = PetBowlPlanner.PlanBowlActions(bowls, Game1.player.TilePoint, _grid);
 
             if (actions.Count > 0)
             {

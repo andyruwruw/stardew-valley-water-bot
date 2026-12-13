@@ -5,7 +5,7 @@ using Xunit;
 
 namespace WaterBot.Tests;
 
-public class PetBowlFinderTests
+public class PetBowlPlannerTests
 {
     [Fact]
     public void PlanBowlAction_StandsOnNearestWalkableNeighbor()
@@ -18,7 +18,7 @@ public class PetBowlFinderTests
         });
         var bowl = new[] { new Point(1, 1), new Point(2, 1) };
 
-        var result = PetBowlFinder.PlanBowlAction(bowl, new Point(3, 2), grid);
+        var result = PetBowlPlanner.PlanBowlAction(bowl, new Point(3, 2), grid);
 
         Assert.NotNull(result);
         Assert.Equal(new Point(2, 2), result.StandPosition);
@@ -37,7 +37,7 @@ public class PetBowlFinderTests
         });
         var bowl = new[] { new Point(1, 1) };
 
-        var result = PetBowlFinder.PlanBowlAction(bowl, new Point(0, 0), grid);
+        var result = PetBowlPlanner.PlanBowlAction(bowl, new Point(0, 0), grid);
 
         Assert.NotNull(result);
         Assert.Equal(new Point(2, 1), result.StandPosition);
@@ -54,7 +54,7 @@ public class PetBowlFinderTests
         });
         var bowl = new[] { new Point(1, 1) };
 
-        var result = PetBowlFinder.PlanBowlAction(bowl, new Point(0, 0), grid);
+        var result = PetBowlPlanner.PlanBowlAction(bowl, new Point(0, 0), grid);
 
         Assert.Null(result);
     }
@@ -72,7 +72,7 @@ public class PetBowlFinderTests
         var near = new Point[] { new(1, 0) };
         var enclosed = new Point[] { new(6, 2) };
 
-        var result = PetBowlFinder.PlanBowlActions(new[] { far, near, enclosed }, new Point(0, 1), grid);
+        var result = PetBowlPlanner.PlanBowlActions(new[] { far, near, enclosed }, new Point(0, 1), grid);
 
         Assert.Equal(2, result.Count);
         Assert.Contains(new Point(1, 0), result[0].Targets);

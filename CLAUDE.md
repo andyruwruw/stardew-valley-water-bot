@@ -10,30 +10,39 @@ Automates watering crops in Stardew Valley. Right-click a crop with a watering c
 ## File Map
 
 ```
-WaterBot/
-├── ModEntry.cs                         Entry point — input handling, GMCM config menu
-├── ModConfig.cs                        Config class (4 properties)
+WaterBot/                               The mod (references the game, SMAPI, and WaterBot.Core)
+├── ModEntry.cs                         Entry point, input handling, GMCM config menu
+├── ModConfig.cs                        Config class (6 properties)
 ├── IGenericModConfigMenuApi.cs         Trimmed GMCM interface (3 methods)
 ├── WaterBot.csproj                     SDK-style, Pathoschild.Stardew.ModBuildConfig 4.1.1
 ├── manifest.json                       Mod metadata
 ├── Framework/
-│   ├── WateringBot.cs                  State machine — tick-based scheduling, safety guards
+│   ├── WateringBot.cs                  State machine, tick-based scheduling, safety guards
 │   ├── FarmerMover.cs                  Waypoint-following movement via setMoving() (replaces PathFindController)
-│   ├── Pathfinder.cs                   BFS pathfinding through ITileGrid (testable, no game dependency)
 │   ├── WateringAnimator.cs             Watering/refill animation encapsulation
 │   ├── TileGrid.cs                     Targeted map scanning, tile queries, neighbor lookups
-│   ├── CropGrouper.cs                  Adjacency DFS grouping + greedy set cover
-│   ├── RoutePlanner.cs                 Manhattan nearest-neighbor TSP + within-group fill paths
-│   ├── WaterSourceFinder.cs            BFS for nearest water source
-│   ├── Logger.cs                       Static SMAPI IMonitor wrapper
-│   └── Models/
-│       ├── TileInfo.cs                 Immutable tile data (x, y, flags as properties)
-│       ├── CropGroup.cs               Tile group with O(1) Contains, precomputed centroid
-│       └── WateringAction.cs          Stand position + target queue with nullable dequeue
+│   └── PetBowlFinder.cs                Finds unwatered PetBowl buildings in a location
 └── i18n/
-    ├── default.json                    English (12 keys)
+    ├── default.json                    English (16 keys)
     └── de, es, fr, hu, it, ja, ko, pt, ru, tr, zh translations
+
+WaterBot.Core/                          Game-free algorithms (no StardewValley or SMAPI references)
+├── WaterBot.Core.csproj                net6.0; MonoGame pinned to the game's 3.8.0.1641, compile-only
+└── Framework/
+    ├── ITileGrid.cs                    Tile query abstraction (TileGrid in the mod, MockTileGrid in tests)
+    ├── Pathfinder.cs                   BFS pathfinding through ITileGrid
+    ├── CropGrouper.cs                  Adjacency DFS grouping + greedy set cover
+    ├── RoutePlanner.cs                 Manhattan nearest-neighbor TSP + within-group fill paths
+    ├── WaterSourceFinder.cs            BFS for nearest water source
+    ├── PetBowlPlanner.cs               Standing position selection for pet bowls
+    ├── Logger.cs                       Static log wrapper (SMAPI IMonitor in the mod)
+    └── Models/
+        ├── TileInfo.cs                 Immutable tile data (x, y, flags as properties)
+        ├── CropGroup.cs                Tile group with O(1) Contains, precomputed centroid
+        └── WateringAction.cs           Stand position + target queue with nullable dequeue
 ```
+
+Code in `WaterBot.Core` keeps the `WaterBot.Framework` namespace and is `internal`, exposed to `WaterBot` and `WaterBot.Tests` via `InternalsVisibleTo`. Anything that touches `StardewValley` or SMAPI types belongs in `WaterBot/`.
 
 ---
 
@@ -95,6 +104,8 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 | `RefillOnFinish` | bool | false | Auto-refill watering can after completing all crops |
 | `RefillIfLower` | int | 95 | Only refill if water remaining below this percentage (0–100) |
 | `RedoPathOnRefill` | bool | false | Recalculate full route after refilling vs resume current path |
+| `WaterPetBowl` | bool | true | Also fill unwatered pet bowls after the crops |
+| `ReturnToStart` | bool | false | Walk back to the starting tile once everything is done |
 
 ---
 
@@ -115,10 +126,10 @@ Driven by `UpdateTicked` — all game state mutation on the main thread.
 
 - **Always write unit tests** for new or modified logic. Target **90% code coverage** on all algorithm and model classes.
 - **Always run tests** before considering any change complete: `dotnet test WaterBot.sln`
-- Test project: `WaterBot.Tests/` — xUnit, targets net8.0, references the main project via `InternalsVisibleTo`.
+- Test project: `WaterBot.Tests/` — xUnit, targets net8.0 with `RollForward=Major`, references only `WaterBot.Core` (never the mod project, so CI builds without a game install).
 - Use `MockTileGrid` (builds from a `char[,]` grid) to test algorithms without game dependencies.
 - Logger is decoupled from SMAPI at the type level (uses `Action<string, int>` delegate) so algorithms can run in tests without loading game assemblies.
-- If adding a new algorithm class, make it depend on `ITileGrid` (not `TileGrid`) so it's testable.
+- If adding a new algorithm class, put it in `WaterBot.Core` and make it depend on `ITileGrid` (not `TileGrid`) so it's testable.
 
 ---
 

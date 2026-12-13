@@ -12,7 +12,7 @@
     </ItemGroup>
 
     <ItemGroup>
-      <InternalsVisibleTo Include="WaterBot.Tests" />
+      <ProjectReference Include="..\WaterBot.Core\WaterBot.Core.csproj" />
     </ItemGroup>
 
 </Project>

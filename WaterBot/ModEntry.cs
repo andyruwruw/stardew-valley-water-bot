@@ -1,164 +1,127 @@
-﻿using BotFramework;
+using HarmonyLib;
 using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewModdingAPI.Utilities;
 using StardewValley;
-using StardewValley.TerrainFeatures;
 using StardewValley.Tools;
 using WaterBot.Framework;
 
-namespace WaterBot
+namespace WaterBot;
+
+/// <summary>The mod entry point. Wires SMAPI events and config menu.</summary>
+public class ModEntry : Mod
 {
+    private ModConfig _config = null!;
+
     /// <summary>
-    /// The mod entry point.
+    /// One bot per split-screen player. SMAPI raises input and game loop events once per
+    /// screen with <see cref="Game1.player"/> set to that screen's farmer, so each event is
+    /// forwarded to the current screen's bot. Static so the Harmony prefix can reach it.
     /// </summary>
-    public class WaterBot : Mod
+    private static PerScreen<WateringBot> _bots = null!;
+
+    public override void Entry(IModHelper helper)
     {
-        internal static Config? config;
-        private WaterBotController? bot;
+        _config = helper.ReadConfig<ModConfig>();
+        _config.Validate();
+        Logger.SetLogAction((msg, level) => Monitor.Log(msg, (LogLevel)level));
 
-        /// <summary>
-        /// The mod entry point, called after the mod is first loaded.
-        /// </summary>
-        /// 
-        /// <param name="helper">Provides simplified APIs for writing mods.</param>
-        public override void Entry(IModHelper helper)
+        _bots = new PerScreen<WateringBot>(() => new WateringBot(helper, _config));
+
+        // Patch FarmerSprite.StopAnimation to prevent the game's input-release
+        // loop from resetting the walk animation every frame while the bot is active.
+        var harmony = new Harmony(this.ModManifest.UniqueID);
+        harmony.Patch(
+            original: AccessTools.Method(typeof(FarmerSprite), nameof(FarmerSprite.StopAnimation)),
+            prefix: new HarmonyMethod(typeof(ModEntry), nameof(StopAnimation_Prefix))
+        );
+
+        helper.Events.Input.ButtonPressed += OnButtonPressed;
+        helper.Events.GameLoop.UpdateTicked += (_, _) => _bots.Value.Update();
+        helper.Events.Player.Warped += OnWarped;
+        helper.Events.Display.RenderedWorld += (_, e) => _bots.Value.DrawRoute(e.SpriteBatch);
+        helper.Events.GameLoop.GameLaunched += (_, _) => new ConfigMenu(helper, ModManifest, _config).Register();
+    }
+
+    /// <summary>
+    /// Harmony prefix: skip <see cref="FarmerSprite.StopAnimation"/> for a farmer whose bot
+    /// is walking. The game calls this via <c>Farmer.Halt()</c> every frame because
+    /// no physical keys are held, which resets <c>currentSingleAnimation</c> to -1
+    /// and <c>currentAnimationIndex</c> to 0, causing the walk animation to restart
+    /// from frame 0 every tick instead of progressing through all 4 frames.
+    /// Other farmers (other screens, remote players) are left alone.
+    /// </summary>
+    private static bool StopAnimation_Prefix(FarmerSprite __instance)
+    {
+        foreach (var (_, bot) in _bots.GetActiveValues())
         {
-            config = helper.ReadConfig<Config>();
-            Logger.SetMonitor(Monitor);
-            this.bot = new WaterBotController(helper);
-            // Set static reference to monitor for logging.
-
-            helper.Events.Input.ButtonPressed += this.OnButtonPressed;
-            helper.Events.GameLoop.GameLaunched += (s, e) => SetUpConfigMenu();
+            if (bot.IsWalking && ReferenceEquals(bot.Sprite, __instance))
+                return false; // skip original method
         }
 
-        /// <summary>
-        /// Raised after the player presses a button on the keyboard, controller, or mouse.
-        /// </summary>
-        /// 
-        /// <param name="sender">The event sender.</param>
-        /// <param name="e">The event data.</param>
-        private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
+        return true;
+    }
+
+    private void OnWarped(object? sender, WarpedEventArgs e)
+    {
+        if (e.IsLocalPlayer)
+            _bots.Value.HandleWarped();
+    }
+
+    private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
+    {
+        if (!Context.IsWorldReady)
+            return;
+
+        var bot = _bots.Value;
+
+        if (_config.PreviewKey.JustPressed() && (bot.IsActive || (Context.IsPlayerFree && Game1.player.CurrentTool is WateringCan)))
         {
-            // ignore if player hasn't loaded a save yet
-            if (!Context.IsWorldReady)
+            Helper.Input.SuppressActiveKeybinds(_config.PreviewKey);
+            bot.ToggleRoute(Game1.player);
+            return;
+        }
+
+        if (bot.IsActive)
+        {
+            Helper.Input.Suppress(e.Button);
+            if (bot.InGracePeriod)
                 return;
-
-            if (this.bot?.active == true)
-            {
-                Logger.Log("Player provided interrupt signal. Process stopped.");
-                this.bot.stop();
-            }
-            else if (e.Button.IsActionButton()) // SButton.MouseRight 
-            {
-                if (this.isWateringHoedDirt())
-                {
-                    Logger.Log("Player provided trigger to begin bot.");
-                    this.bot?.start(this.console);
-                }
-            }
+            bot.Stop();
+            return;
         }
 
-        /// <summary>
-        /// Determines if the event was watering a tile of hoed dirt
-        /// </summary>
-        private bool isWateringHoedDirt()
+        if (e.Button.IsActionButton() && IsPlayerWateringCrop())
         {
-            // Is the player using a Watering Can on their Farm?
-            if (Game1.player?.CurrentItem is WateringCan)
-            {
-                // Find action tiles
-                Vector2 mousePosition = Utility.PointToVector2(Game1.getMousePosition()) + new Vector2(Game1.viewport.X, Game1.viewport.Y);
-                Vector2 toolLocation = Game1.player.GetToolLocation(mousePosition);
-                Vector2 tile = Utility.clampToTile(toolLocation);
+            Helper.Input.Suppress(e.Button);
+            Logger.Debug("Trigger: player right-clicked crop with watering can.");
+            bot.Start(Game1.player);
+        }
+        else if (_config.StartKey.JustPressed() && Context.IsPlayerFree && Game1.player.CurrentTool is WateringCan)
+        {
+            Helper.Input.SuppressActiveKeybinds(_config.StartKey);
+            Logger.Debug("Trigger: start key pressed with watering can.");
+            bot.Start(Game1.player);
+        }
+    }
 
-                List<Vector2> tileLocations = this.Helper.Reflection
-                    .GetMethod(Game1.player.CurrentItem, "tilesAffected")
-                    .Invoke<List<Vector2>>(new Vector2(tile.X / 64, tile.Y / 64), 0, Game1.player);
-
-                foreach (Vector2 tileLocation in tileLocations)
-                {
-                    Vector2 rounded = new Vector2((float)Math.Round(tileLocation.X), (float)Math.Round(tileLocation.Y));
-
-                    // If they just watered Hoe Dirt, return true
-                    if (Game1.currentLocation?.terrainFeatures.ContainsKey(rounded) == true &&
-                        Game1.currentLocation.terrainFeatures[rounded] is HoeDirt dirt &&
-                        dirt.crop != null &&
-                        ((dirt.crop.fullyGrown.Value &&
-                        dirt.crop.dayOfCurrentPhase.Value > 0) || 
-                            (dirt.crop.currentPhase.Value < dirt.crop.phaseDays.Count - 1)))
-                    {
-                        return true;
-                    }
-                }
-            }
+    /// <summary>
+    /// Check whether the player is holding a watering can and the cursor is over
+    /// a tile (ground or garden pot) with a dry, living crop that needs watering.
+    /// </summary>
+    private static bool IsPlayerWateringCrop()
+    {
+        var player = Game1.player;
+        if (player?.CurrentTool is not WateringCan || Game1.currentLocation is not GameLocation location)
             return false;
-        }
 
-        /// <summary>
-        /// Debug messages
-        /// </summary>
-        /// 
-        /// <param name="message">Message text.</param>
-        public void console(string message)
-        {
-            Logger.Log(message, LogLevel.Debug);
-        }
+        // Get the tile the player is targeting
+        var mousePos = Utility.PointToVector2(Game1.getMousePosition())
+            + new Vector2(Game1.viewport.X, Game1.viewport.Y);
+        var toolLocation = player.GetToolLocation(mousePos);
+        var tile = new Point((int)(toolLocation.X / 64), (int)(toolLocation.Y / 64));
 
-        public class Config
-        {
-            public bool UseSmallGrouping { get; set; } = false;
-            public bool RefillOnFinish { get; set; } = false;
-            public int RefillIfLower { get; set; } = 95;
-            public bool RedoPathOnRefill { get; set; } = false;
-        }
-
-        private void SetUpConfigMenu()
-        {
-            // get Generic Mod Config Menu's API (if it's installed)
-            var configMenu = this.Helper.ModRegistry.GetApi<IGenericModConfigMenuApi>("spacechase0.GenericModConfigMenu");
-            if (configMenu is null)
-                return;
-
-            // register mod
-            configMenu.Register(
-                mod: this.ModManifest,
-                reset: () => config = new Config(),
-                save: () => this.Helper.WriteConfig<Config>(config)
-            );
-
-            // add some config options
-            configMenu.AddBoolOption(
-                mod: ModManifest,
-                name: () => this.Helper.Translation.Get("config.use_small_grouping.name"),
-                tooltip: () => this.Helper.Translation.Get("config.use_small_grouping.desc"),
-                getValue: () => config.UseSmallGrouping,
-                setValue: (bool b) => config.UseSmallGrouping = b
-            );
-            configMenu.AddBoolOption(
-                mod: ModManifest,
-                name: () => this.Helper.Translation.Get("config.refill_on_finish.name"),
-                tooltip: () => this.Helper.Translation.Get("config.refill_on_finish.desc"),
-                getValue: () => config.RefillOnFinish,
-                setValue: (bool b) => config.RefillOnFinish = b
-            );
-            configMenu.AddNumberOption(
-                mod: ModManifest,
-                name: () => this.Helper.Translation.Get("config.refill_if_lower.name"),
-                tooltip: () => this.Helper.Translation.Get("config.refill_if_lower.desc"),
-                getValue: () => config.RefillIfLower,
-                setValue: (int b) => config.RefillIfLower = b,
-                min: 0,
-                max: 100
-            );
-            configMenu.AddBoolOption(
-                mod: ModManifest,
-                name: () => this.Helper.Translation.Get("config.redo_path_on_refill.name"),
-                tooltip: () => this.Helper.Translation.Get("config.redo_path_on_refill.desc"),
-                getValue: () => config.RedoPathOnRefill,
-                setValue: (bool b) => config.RedoPathOnRefill = b
-            );
-        }
+        return HoeDirtLookup.NeedsWatering(location, tile);
     }
 }

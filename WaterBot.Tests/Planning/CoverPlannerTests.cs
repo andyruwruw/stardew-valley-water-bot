@@ -80,6 +80,36 @@ public class CoverPlannerTests
     }
 
     [Fact]
+    public void CropWithEveryNeighborBlocked_LeftOut()
+    {
+        var grid = MockTileGrid.FromRows(new[] { "###.C", "#X#..", "###.." });
+
+        var stands = CoverPlanner.Cover(grid.CropTiles.Select(t => t.Position), grid);
+
+        Assert.Equal(new Point(4, 0), Assert.Single(stands.SelectMany(s => s.Targets)));
+    }
+
+    [Fact]
+    public void CanStandFilter_RespectsReachability()
+    {
+        var grid = MockTileGrid.FromRows(new[] { ".C." });
+
+        var stands = CoverPlanner.Cover(grid.CropTiles.Select(t => t.Position), grid, canStand: p => p == new Point(2, 0));
+
+        Assert.Equal(new Point(2, 0), Assert.Single(stands).StandPosition);
+    }
+
+    [Fact]
+    public void StandsAreWalkable()
+    {
+        var grid = MockTileGrid.FromRows(new[] { "#C#", "C.C", "#C#" });
+
+        var stands = CoverPlanner.Cover(grid.CropTiles.Select(t => t.Position), grid);
+
+        Assert.All(stands, s => Assert.False(grid.GetOrQuery(s.StandPosition.X, s.StandPosition.Y).IsBlocked));
+    }
+
+    [Fact]
     public void StandOrderer_IrregularShape_NoLongerThanEitherSweep()
     {
         var stands = new[] { (0, 0), (9, 1), (1, 3), (8, 4), (0, 6) }

@@ -5,8 +5,8 @@ using StardewValley.Pathfinding;
 namespace WaterBot.Framework;
 
 /// <summary>
-/// Moves the farmer along a pre-computed path using <see cref="PathFindController"/>,
-/// the game's built-in character movement system. PathFindController manages movement
+/// Moves the farmer along a pre-computed path using <see cref="FarmerPathController"/>, built on
+/// the game's own character movement system. The controller manages movement
 /// directions and calls MovePosition each frame, avoiding timing issues with the
 /// game's input processing pipeline. Progress is polled through <see cref="Update"/>.
 /// </summary>
@@ -26,8 +26,9 @@ internal sealed class FarmerMover
     /// <summary>
     /// Compute a path from the farmer's current position to the target tile and start following it.
     /// Returns <see cref="MoveStatus.Arrived"/> if already there and <see cref="MoveStatus.Failed"/> if no path exists.
+    /// <paramref name="run"/> picks running or walking for the whole path.
     /// </summary>
-    public MoveStatus StartPath(Farmer farmer, Point target, GameLocation location)
+    public MoveStatus StartPath(Farmer farmer, Point target, GameLocation location, bool run)
     {
         _farmer = farmer;
         _stuckTicks = 0;
@@ -54,7 +55,7 @@ internal sealed class FarmerMover
         _lastPosition = start;
         _status = MoveStatus.Moving;
 
-        farmer.controller = new PathFindController(stack, location, farmer, target)
+        farmer.controller = new FarmerPathController(stack, location, farmer, target, run)
         {
             endBehaviorFunction = (c, loc) => Arrive()
         };

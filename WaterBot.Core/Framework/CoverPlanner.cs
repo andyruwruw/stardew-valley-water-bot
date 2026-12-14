@@ -11,8 +11,8 @@ namespace WaterBot.Framework;
 internal static class CoverPlanner
 {
     /// <summary>
-    /// Offsets from a stand to the tiles it can water: itself and its 8 neighbors. Watering can
-    /// upgrades (charged area watering) are not used yet; a different reach can be passed in.
+    /// Offsets from a stand to the tiles a tap can water: itself and its 8 neighbors. Charged
+    /// watering is planned by <see cref="ChargedCover"/> instead.
     /// </summary>
     public static readonly IReadOnlyList<Point> DefaultReach = new[] { Point.Zero }.Concat(GridMath.AllOffsets).ToArray();
 
@@ -54,7 +54,7 @@ internal static class CoverPlanner
                 var stand = new Point(crop.X - offset.X, crop.Y - offset.Y);
                 if (!cropsOfStand.TryGetValue(stand, out var reached))
                 {
-                    if (rejected.Contains(stand) || !IsValidStand(stand, grid, canStand))
+                    if (rejected.Contains(stand) || !CoverStrategy.IsValidStand(stand, grid, canStand))
                     {
                         rejected.Add(stand);
                         continue;
@@ -117,9 +117,4 @@ internal static class CoverPlanner
 
         return result;
     }
-
-    private static bool IsValidStand(Point stand, ITileGrid grid, Func<Point, bool>? canStand) =>
-        grid.IsInBounds(stand.X, stand.Y)
-        && !grid.GetOrQuery(stand.X, stand.Y).IsBlocked
-        && (canStand == null || canStand(stand));
 }

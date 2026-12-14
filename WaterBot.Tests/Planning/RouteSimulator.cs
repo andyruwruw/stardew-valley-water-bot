@@ -5,18 +5,22 @@ using Xunit;
 
 namespace WaterBot.Tests.Planning;
 
-/// <summary>Route quality numbers for one planned run.</summary>
-internal sealed record RouteMetrics(int Stands, int PathTiles, int Refills, int UnplannedRefills, int Turns);
+/// <summary>
+/// Route quality numbers for one planned run. <paramref name="Ticks"/> is the run's length in game
+/// ticks: walking, charging, watering, and refill animations.
+/// </summary>
+internal sealed record RouteMetrics(int Stands, int PathTiles, int Refills, int UnplannedRefills, int Turns, int Uses = 0, int Water = 0, int Ticks = 0);
 
 /// <summary>
 /// Walks a planned stop list the way the bot would, using real <see cref="Pathfinder"/> paths,
-/// and measures it. If the can runs dry before a target, it refills at the nearest water and walks
+/// and measures it. If the can runs dry before a use, it refills at the nearest water and walks
 /// back, like the bot's unplanned refill.
 /// </summary>
 internal sealed class RouteSimulator
 {
     private readonly ITileGrid _grid;
     private readonly int _capacity;
+    private readonly UseTiming _timing;
     private readonly List<Point> _targeted = new();
     private Point _position;
     private Point? _lastStep;
@@ -25,16 +29,20 @@ internal sealed class RouteSimulator
     private int _refills;
     private int _unplannedRefills;
     private int _turns;
+    private int _uses;
+    private int _waterUsed;
+    private int _useTicks;
 
     /// <summary>Every target watered, in order, including pet bowl tiles.</summary>
     public IReadOnlyList<Point> Targeted => _targeted;
 
-    public RouteSimulator(ITileGrid grid, Point start, int water, int capacity)
+    public RouteSimulator(ITileGrid grid, Point start, int water, int capacity, UseTiming? timing = null)
     {
         _grid = grid;
         _position = start;
         _water = water;
         _capacity = capacity;
+        _timing = timing ?? UseTiming.Vanilla;
     }
 
     public RouteMetrics Run(IEnumerable<WateringAction> stops, Point? returnTo = null)
@@ -47,8 +55,7 @@ internal sealed class RouteSimulator
             WalkTo(stop.StandPosition);
             if (stop.Type == WateringAction.ActionType.Refill)
             {
-                _water = _capacity;
-                _refills++;
+                Refill();
                 refilledSince = true;
                 continue;
             }
@@ -58,20 +65,33 @@ internal sealed class RouteSimulator
                 stands++;
             lastStand = stop.StandPosition;
             refilledSince = false;
-            foreach (var target in stop.Targets)
+            foreach (var use in stop.Uses)
             {
-                if (_water <= 0)
+                Assert.Equal(stop.StandPosition, use.Stand);
+                Assert.All(use.Tiles, tile => Assert.True(use.Covers(tile), $"{use} does not reach ({tile.X},{tile.Y})."));
+
+                if (_water < use.Water)
                     UnplannedRefill(stop.StandPosition);
 
-                _water--;
-                _targeted.Add(target);
+                _water -= use.Water;
+                _waterUsed += use.Water;
+                _uses++;
+                _useTicks += _timing.UseTicks(use.Level);
+                _targeted.AddRange(use.Tiles);
             }
         }
 
         if (returnTo is Point home)
             WalkTo(home);
 
-        return new RouteMetrics(stands, _pathTiles, _refills, _unplannedRefills, _turns);
+        int ticks = _pathTiles * _timing.WalkTicksPerTile + _useTicks + _refills * _timing.ReleaseTicks;
+        return new RouteMetrics(stands, _pathTiles, _refills, _unplannedRefills, _turns, _uses, _waterUsed, ticks);
+    }
+
+    private void Refill()
+    {
+        _water = _capacity;
+        _refills++;
     }
 
     private void UnplannedRefill(Point resumeAt)
@@ -79,8 +99,7 @@ internal sealed class RouteSimulator
         var refill = WaterSourceFinder.FindNearest(_position, _grid);
         Assert.NotNull(refill);
         WalkTo(refill!.StandPosition);
-        _water = _capacity;
-        _refills++;
+        Refill();
         _unplannedRefills++;
         WalkTo(resumeAt);
     }

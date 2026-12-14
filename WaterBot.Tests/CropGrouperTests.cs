@@ -121,93 +121,7 @@ public class CropGrouperTests
 
     #endregion
 
-    #region GroupByMinimalCover
-
-    [Fact]
-    public void MinimalCover_ThreeByThreeBlock_OneGroup()
-    {
-        // A single center tile can water all 8 neighbors
-        var grid = new MockTileGrid(new char[,]
-        {
-            { 'C', 'C', 'C' },
-            { 'C', 'C', 'C' },
-            { 'C', 'C', 'C' }
-        });
-
-        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid);
-
-        Assert.Single(groups);
-        Assert.Equal(9, groups[0].Tiles.Count);
-    }
-
-    [Fact]
-    public void MinimalCover_AllCropsCovered()
-    {
-        var grid = new MockTileGrid(new char[,]
-        {
-            { 'C', '.', 'C' },
-            { '.', 'C', '.' },
-            { 'C', '.', 'C' }
-        });
-
-        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid);
-
-        var allCovered = groups.SelectMany(g => g.Tiles.Select(t => t.Position)).ToHashSet();
-        foreach (var crop in grid.CropTiles)
-            Assert.Contains(crop.Position, allCovered);
-    }
-
-    [Fact]
-    public void MinimalCover_StandingPositionsAreWalkable()
-    {
-        var grid = new MockTileGrid(new char[,]
-        {
-            { '.', 'C', '.' },
-            { 'C', '.', 'C' },
-            { '.', 'C', '.' }
-        });
-
-        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid);
-
-        foreach (var group in groups)
-        {
-            var stand = Assert.NotNull(group.StandingCenter);
-            Assert.False(grid.GetOrQuery(stand.X, stand.Y).IsBlocked);
-        }
-    }
-
-    [Fact]
-    public void MinimalCover_CropWithEveryNeighborBlocked_LeftOut()
-    {
-        var grid = new MockTileGrid(new char[,]
-        {
-            { '#', '#', '#', '.', 'C' },
-            { '#', 'X', '#', '.', '.' },
-            { '#', '#', '#', '.', '.' }
-        });
-
-        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid);
-
-        var covered = groups.SelectMany(g => g.Tiles).Select(t => t.Position).ToList();
-        Assert.Equal(new Point(4, 0), Assert.Single(covered));
-    }
-
-    [Fact]
-    public void MinimalCover_CanStandFilter_RespectsReachability()
-    {
-        var grid = new MockTileGrid(new char[,]
-        {
-            { '.', 'C', '.' }
-        });
-
-        var groups = CropGrouper.GroupByMinimalCover(grid.CropTiles, grid, canStand: p => p == new Point(2, 0));
-
-        Assert.Equal(new Point(2, 0), Assert.Single(groups).StandingCenter);
-    }
-
-    #endregion
-
-    #region Both modes
+    #region Disjoint cover
 
     public static IEnumerable<object[]> Layouts => new[]
     {
@@ -218,16 +132,14 @@ public class CropGrouperTests
 
     [Theory]
     [MemberData(nameof(Layouts))]
-    public void BothModes_GroupsAreDisjointAndCoverEveryCrop(string[] rows)
+    public void Adjacency_GroupsAreDisjointAndCoverEveryCrop(string[] rows)
     {
         var grid = MockTileGrid.FromRows(rows);
 
-        foreach (var groups in new[] { CropGrouper.GroupByAdjacency(grid.CropTiles), CropGrouper.GroupByMinimalCover(grid.CropTiles, grid) })
-        {
-            var positions = groups.SelectMany(g => g.Tiles).Select(t => t.Position).ToList();
-            Assert.Equal(positions.Count, positions.Distinct().Count());
-            Assert.Equal(grid.CropTiles.Select(t => t.Position).ToHashSet(), positions.ToHashSet());
-        }
+        var positions = CropGrouper.GroupByAdjacency(grid.CropTiles).SelectMany(g => g.Tiles).Select(t => t.Position).ToList();
+
+        Assert.Equal(positions.Count, positions.Distinct().Count());
+        Assert.Equal(grid.CropTiles.Select(t => t.Position).ToHashSet(), positions.ToHashSet());
     }
 
     [Fact]

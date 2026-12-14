@@ -25,11 +25,12 @@ dotnet test WaterBot.sln --filter "FullyQualifiedName~Adjacency_LShape_OneGroup"
 ```
 
 Tests cover:
-- **Models**: TileInfo equality/hashing, CropGroup contains, WateringAction targets and slicing
+- **Models**: TileInfo equality/hashing, CropGroup contains, WateringAction targets, water, and slicing, Placement aim, facing, and downgrade
 - **Grid and search**: TileGridBase caching and bounds, GridSearch distances, goals, and straight paths, Pathfinder, Reachability, WalkDistances
-- **Planning**: CoverPlanner and StandOrderer, CropGrouper (both modes), RoutePlanner segment ordering and 2-opt, PetBowlPlanner insertion, RefillPlanner, WaterSourceFinder
+- **Planning**: CoverPlanner and StandOrderer, ChargedCover and CheapestCover, ChargeShapes (every level and facing), CanProfile and UseTiming costs, CropGrouper, RoutePlanner segment ordering and 2-opt, PetBowlPlanner insertion, RefillPlanner (per-use water), WaterSourceFinder
 - **End to end** (`Planning/PlanningScenarioTests`): ASCII farm fixtures planned by `WateringPlanner` and walked by `RouteSimulator`, asserting every reachable crop is watered once and recording stands, path tiles, refills, and planning time against the pre-1.5 baseline stored in the test
-- **State machine** (`Bot/BotControllerTests`): `BotController` driven by `FakeBotEnvironment`, covering refills, path failures, finish order, exhaustion, and every interrupt
+- **Charged planning** (`Planning/ChargedPlanningTests`): every fixture (plus `beds` and `sprinkler-gaps`) at every can level, asserting each charged plan waters every crop once and is never slower in ticks than the tap plan
+- **State machine** (`Bot/BotControllerTests`): `BotController` driven by `FakeBotEnvironment`, covering refills, path failures, finish order, exhaustion, every interrupt, charging time per level and speed, and lowering a use whose crops were watered by someone else
 - **Translations**: every locale's keys are a subset of `default.json`
 
 When changing a planner, run the scenario tests with `--logger "console;verbosity=detailed"` to see the metrics for every fixture next to the baseline.
@@ -62,3 +63,14 @@ Functional smoke test checklist (manual, requires running the game):
 - Run past 1:50 AM: bot stops with a message
 - Large farm needing several cans: refills happen at planned points, not only when the can is empty
 - Split-screen: each player can run their own bot at the same time
+- Walking: smooth walk cycle with no hitch on each tile, including around corners, and the farmer still stops on the stand tile
+- `RunWhileWatering`: on, the farmer runs with the running animation; off, walks with the walking animation; time a straight 10-tile walk (expect about 130 and 310 ticks)
+- Preview key: idle with a can, draws the plan; press again hides it; while running, the drawn stops shrink as they're done; warping clears it
+- Rainy day outdoors with the start key: "The Rain Has Watered Everything"; dry greenhouse on a rainy day still waters
+- Charge a can by hand, release, then start the bot: every use waters one tile and costs 1 water (no leftover charge)
+- Copper, steel, gold, iridium can: the bot charges (sound, glow) and waters lines and areas from the paths; check each shape in all four facings
+- Iridium with Reaching: 5x5 uses
+- `WateringSpeed = 200`: charging and the watering animation take half as long, walking speed unchanged
+- `UseChargedWatering = false` or `MaxChargeLevel = 0`: single taps only
+- A charged use with 1 water left: does it water the whole shape? (the planner never relies on it)
+- Disable FastAnimations and AutoWateringCan before checking timing

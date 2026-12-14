@@ -84,6 +84,50 @@ public class RefillPlannerTests
         Assert.Equal(stops, result);
     }
 
+    [Fact]
+    public void ChargedUses_CountTheirWater_AndAreNeverSplit()
+    {
+        var stops = Enumerable.Range(0, 4)
+            .Select(i => new Point(2 + i * 2, 0))
+            .Select(stand => new WateringAction(stand, new[]
+            {
+                Placement.Charged(stand, Facing.Down, 4, new[] { new Point(stand.X, 1) }),
+                Placement.Charged(stand, Facing.Up, 2, new[] { new Point(stand.X, -1) }),
+            }, WateringAction.ActionType.Water))
+            .ToList();
+
+        var result = RefillPlanner.InsertRefills(stops, new Point(1, 0), waterLeft: 10, capacity: 10, RowSources, new WalkDistances(Row));
+
+        int water = 10;
+        foreach (var stop in result)
+        {
+            if (stop.Type == WateringAction.ActionType.Refill)
+            {
+                water = 10;
+                continue;
+            }
+
+            foreach (var use in stop.Uses)
+            {
+                water -= use.Water;
+                Assert.True(water >= 0);
+            }
+        }
+
+        Assert.Equal(stops.SelectMany(s => s.Uses), result.Where(s => s.Type == WateringAction.ActionType.Water).SelectMany(s => s.Uses));
+    }
+
+    [Fact]
+    public void UseLargerThanTheCan_StopsPlanningInsteadOfLooping()
+    {
+        var stand = new Point(2, 0);
+        var stops = new List<WateringAction> { new(stand, new[] { Placement.Charged(stand, Facing.Down, 4, new[] { new Point(2, 1) }) }, WateringAction.ActionType.Water) };
+
+        var result = RefillPlanner.InsertRefills(stops, new Point(1, 0), waterLeft: 0, capacity: 3, RowSources, new WalkDistances(Row));
+
+        Assert.Contains(result, s => s.Type == WateringAction.ActionType.Water);
+    }
+
     private static List<WateringAction> Stops(int count, int perStop) =>
         Enumerable.Range(0, count)
             .Select(i => new WateringAction(new Point(2 + i * 2, 0), Enumerable.Repeat(new Point(2 + i * 2, 0), perStop), WateringAction.ActionType.Water))

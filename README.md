@@ -60,6 +60,10 @@ You automatically get more water to refill your watering can from instinct, stil
 
 Snap out of it early by pressing any button.
 
+Want to see what you're in for? Bind the **Preview key** in the config menu and press it with your watering can out: the route is drawn on the map, with where you'll stand, the tiles each use waters, and where you'll refill. Press it while watering to watch the stops still ahead.
+
+You run between stops by default. Prefer a stroll? Turn off **Run between stops**, and the route is planned for walking pace (which favors bigger charged shapes, since every step costs more).
+
 Don't worry, you won't knock yourself out from watering, you will stop before you run out of stamina
 
 # Implementation
@@ -106,6 +110,8 @@ The spots are then walked in rows, alternating direction like mowing a lawn, unl
 
 If a crop cannot be stood on (trellis crops, garden pots), it is simply watered from a neighboring spot.
 
+With an upgraded can, the bot charges it like you would: a copper can waters a line of 3, steel a line of 5, gold a 3x3, iridium a 3 by 6 area, and the Reaching enchantment a 5x5, always starting at the tile in front of you. Every way of using the can from every spot becomes a candidate with a cost in time (charging, the watering animation, and the refill trips its water will need), and the bot repeatedly takes the use that waters new crops for the least time each. A 3-wide bed between paths gets watered 18 tiles at a time from the path. If charging doesn't pay for a field (scattered crops, say), the bot plans it with single taps instead.
+
 <img src="https://raw.githubusercontent.com/andyruwruw/stardew-valley-water-bot/main/documentation/implementation/fill_group.gif">
 
 ### 5. The Traveling Water Man
@@ -124,7 +130,7 @@ Empty pet bowls are slotted into the route wherever they add the least walking, 
 
 ### 7. Out of Water!
 
-The bot plans refills before it starts. It knows how much water is in the can, so it picks where to break off for water and which water to use, choosing the detour that adds the least walking. That might be a pond on the far side of the field you are about to water.
+The bot plans refills before it starts. It knows how much water is in the can (and that a charged use takes one water per charge level, plus one), so it picks where to break off for water and which water to use, choosing the detour that adds the least walking. That might be a pond on the far side of the field you are about to water.
 
 If the can runs dry anyway, the bot heads to the nearest water, refills, then returns to watering.
 

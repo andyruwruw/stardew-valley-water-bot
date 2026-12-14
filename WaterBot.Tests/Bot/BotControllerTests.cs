@@ -27,16 +27,51 @@ public class BotControllerTests
         Assert.Equal(new[] { "process.start", "process.end" }, env.Messages);
     }
 
-    [Fact]
-    public void NothingToWater_StaysIdleWithoutMessages()
+    [Theory]
+    [InlineData(false, "process.nothing")]
+    [InlineData(true, "process.rain")]
+    public void NothingToWater_StaysIdleAndSaysWhy(bool raining, string message)
     {
         var (env, bot, _) = Create(FarmFixtures.SmallField);
         env.Dry.Clear();
+        env.IsRainingHere = raining;
 
         bot.Start();
 
         Assert.False(bot.IsActive);
+        Assert.Equal(new[] { message }, env.Messages);
+    }
+
+    [Fact]
+    public void Preview_PlansTheSameRouteWithoutStarting()
+    {
+        var (env, bot, _) = Create(FarmFixtures.PondSplit);
+
+        var preview = bot.Preview();
+        Assert.False(bot.IsActive);
         Assert.Empty(env.Messages);
+
+        bot.Start();
+        Assert.Equal(preview.Select(s => s.ToString()), bot.Route.Select(s => s.ToString()));
+    }
+
+    [Fact]
+    public void RemainingRoute_ShrinksAsStopsAreDone()
+    {
+        var (env, bot, _) = Create(FarmFixtures.SmallField);
+        Assert.Empty(bot.RemainingRoute);
+
+        bot.Start();
+        int total = bot.RemainingRoute.Count();
+        while (bot.IsActive && bot.RemainingRoute.Count() == total)
+        {
+            env.Ticks++;
+            bot.Update();
+        }
+
+        Assert.True(bot.RemainingRoute.Count() < total);
+        env.RunUntilIdle(bot);
+        Assert.Empty(bot.RemainingRoute);
     }
 
     [Fact]
@@ -285,6 +320,118 @@ public class BotControllerTests
 
         Assert.True(ticks >= bot.Route.Count(s => s.Type == WateringAction.ActionType.Water));
         Assert.Equal("process.end", env.Messages[^1]);
+    }
+
+    [Fact]
+    public void ChargedCan_WatersEverythingWithFewerUses()
+    {
+        var (env, bot, _) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+
+        bot.Start();
+        env.RunUntilIdle(bot);
+
+        Assert.Empty(env.Dry);
+        Assert.Contains(env.Uses, use => use.Level > 0);
+        Assert.True(env.Uses.Count < env.Watered.Count);
+        Assert.Equal("process.end", env.Messages[^1]);
+    }
+
+    [Theory]
+    [InlineData(100, 37)]
+    [InlineData(200, 19)]
+    public void Charging_TakesTheConfiguredTicksPerLevel(int speed, int ticksPerLevel)
+    {
+        var (env, bot, options) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+        options.WateringSpeed = speed;
+
+        bot.Start();
+        env.RunUntilIdle(bot);
+
+        var firstUse = env.Charges.TakeWhile((c, i) => i == 0 || c.Level > 1).ToList();
+        Assert.True(firstUse.Count > 1);
+        for (int i = 1; i < firstUse.Count; i++)
+            Assert.Equal(ticksPerLevel, firstUse[i].Tick - firstUse[i - 1].Tick);
+    }
+
+    [Fact]
+    public void ChargedWateringOff_OnlyTaps()
+    {
+        var (env, bot, options) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+        options.UseChargedWatering = false;
+
+        bot.Start();
+        env.RunUntilIdle(bot);
+
+        Assert.Empty(env.Dry);
+        Assert.All(env.Uses, use => Assert.Equal(0, use.Level));
+        Assert.Empty(env.Charges);
+    }
+
+    [Fact]
+    public void MaxChargeLevel_CapsTheCan()
+    {
+        var (env, bot, options) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+        options.MaxChargeLevel = 2;
+
+        bot.Start();
+        env.RunUntilIdle(bot);
+
+        Assert.Empty(env.Dry);
+        Assert.All(env.Uses, use => Assert.True(use.Level <= 2));
+    }
+
+    [Fact]
+    public void StopMidCharge_ClearsTheCharge()
+    {
+        var (env, bot, _) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+        bot.Start();
+
+        while (env.ToolPower == 0 && bot.IsActive)
+        {
+            env.Ticks++;
+            bot.Update();
+        }
+        bot.Stop();
+
+        Assert.False(bot.IsActive);
+        Assert.Equal(0, env.ToolPower);
+    }
+
+    [Fact]
+    public void PartlyWateredByOthers_UseIsLowered()
+    {
+        var (env, bot, _) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+        bot.Start();
+        var planned = bot.Route.SelectMany(s => s.Uses).First(u => u.Level == 4);
+        var keep = planned.Aim;
+        foreach (var tile in planned.Tiles.Where(t => t != keep))
+            env.Dry.Remove(tile);
+
+        env.RunUntilIdle(bot);
+
+        Assert.Empty(env.Dry);
+        Assert.Equal(0, env.Uses.Single(u => u.Tiles.Contains(keep)).Level);
+    }
+
+    [Fact]
+    public void NotEnoughStaminaForACharge_StopsBeforeUsingIt()
+    {
+        var (env, bot, _) = Create(FarmFixtures.SmallField);
+        env.Can = new CanProfile(4);
+        env.Stamina = 9;
+
+        bot.Start();
+        Assert.True(bot.Route[0].Uses[0].Level >= 3);
+        env.RunUntilIdle(bot);
+
+        Assert.Equal("process.exhausted", env.Messages[^1]);
+        Assert.Empty(env.Uses);
     }
 
     [Fact]

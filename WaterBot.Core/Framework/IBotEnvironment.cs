@@ -51,6 +51,9 @@ internal interface IBotEnvironment
     /// <summary>Game time of day, e.g. 2550 for 1:50 AM.</summary>
     int TimeOfDay { get; }
 
+    /// <summary>Whether it is raining at the farmer's location, which waters outdoor crops.</summary>
+    bool IsRainingHere { get; }
+
     /// <summary>Game ticks since launch.</summary>
     int Ticks { get; }
 
@@ -66,6 +69,9 @@ internal interface IBotEnvironment
     /// <summary>A full can, or <see cref="int.MaxValue"/> for a can that never runs out.</summary>
     int WaterCapacity { get; }
 
+    /// <summary>What the held can can do: charge levels, enchantments, and the farmer's Farming level.</summary>
+    CanProfile Can { get; }
+
     /// <summary>Scan the farmer's location for crops (and pet bowls if asked) and build its grid.</summary>
     WorldSnapshot Scan(bool includeBowls);
 
@@ -78,8 +84,14 @@ internal interface IBotEnvironment
     /// <summary>Advance the current walk one tick and report its progress.</summary>
     MoveStatus UpdateMovement();
 
-    /// <summary>Play the watering can animation aimed at a tile; aimed at water, it refills the can.</summary>
-    void Animate(Point target);
+    /// <summary>Face the use's direction and start holding the can, before the first <see cref="ChargeTo"/>.</summary>
+    void BeginCharge(Placement use);
+
+    /// <summary>Raise the held charge to a level, with the game's charge sound and glow.</summary>
+    void ChargeTo(int level);
+
+    /// <summary>Use the can as planned, playing the release animation; aimed at water, it refills the can.</summary>
+    void Use(Placement use);
 
     /// <summary>Whether the last animation has finished.</summary>
     bool IsAnimationComplete { get; }
@@ -102,4 +114,8 @@ internal interface IBotOptions
     bool WaterPetBowl { get; }
     bool ReturnToStart { get; }
     int MinStaminaReserve { get; }
+    bool UseChargedWatering { get; }
+    int MaxChargeLevel { get; }
+    int WateringSpeed { get; }
+    bool RunWhileWatering { get; }
 }

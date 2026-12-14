@@ -98,25 +98,6 @@ public class RoutePlannerTests
     }
 
     [Fact]
-    public void PlanSegment_MinimalCoverGroup_SingleStop()
-    {
-        var tiles = new List<TileInfo>
-        {
-            new(0, 0, false, false, true),
-            new(1, 0, false, false, true),
-            new(2, 0, false, false, true),
-            new(1, 1, false, false, true)
-        };
-        var grid = MockTileGrid.FromRows(new[] { "CCC", ".C." });
-
-        var segment = RoutePlanner.PlanSegment(new CropGroup(tiles, standingCenter: new Point(1, 1)), grid)!;
-
-        var stop = Assert.Single(segment.Stops);
-        Assert.Equal(new Point(1, 1), stop.StandPosition);
-        Assert.Equal(4, stop.Targets.Count);
-    }
-
-    [Fact]
     public void PlanSegment_BlockedCrop_StandsOnNeighbor()
     {
         var grid = MockTileGrid.FromRows(new[] { "...", ".X.", "..." });

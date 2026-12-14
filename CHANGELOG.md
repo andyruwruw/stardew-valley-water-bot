@@ -9,6 +9,11 @@
 - Stamina reserve option.
 - Split-screen support: each player gets their own bot.
 - Crops you can't reach are skipped, and the bot tells you how many.
+- Charged watering: with an upgraded can, the bot charges it and waters lines and areas (up to 3x6, or 5x5 with Reaching), cutting water, stamina, refills, and time.
+- Watering speed option: speed up charging and the watering animation without changing walking speed.
+- Run between stops (on by default), with routes planned for running or walking pace.
+- Preview key: show the planned route on the map before starting, or the stops still ahead while watering.
+- A message when there is nothing to water, saying when the rain already did it.
 
 ⚡ Improvement
 
@@ -22,6 +27,8 @@
 - Already watered crops no longer start the bot.
 - Stops cleanly for events, menus, and late at night.
 - Stops instead of looping when a refill doesn't fill the can.
+- A charge left on the can from watering by hand no longer makes the bot water charged shapes.
+- The farmer walks smoothly instead of pausing and restarting the walk animation on every tile.
 
 # v1.4.0
 

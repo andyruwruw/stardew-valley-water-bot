@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using WaterBot.Framework;
+using WaterBot.Framework.Models;
 using WaterBot.Tests.Planning;
 
 namespace WaterBot.Tests.Bot;
@@ -14,11 +15,16 @@ internal sealed class FakeOptions : IBotOptions
     public bool WaterPetBowl { get; set; } = true;
     public bool ReturnToStart { get; set; }
     public int MinStaminaReserve { get; set; } = 2;
+    public bool UseChargedWatering { get; set; } = true;
+    public int MaxChargeLevel { get; set; } = ChargeShapes.MaxLevel;
+    public int WateringSpeed { get; set; } = 100;
+    public bool RunWhileWatering { get; set; } = true;
 }
 
 /// <summary>
 /// A game stand-in for <see cref="BotController"/>: a <see cref="MockTileGrid"/> farm where walks take
-/// a few ticks, watering a dry tile costs water and stamina, and aiming at water refills the can.
+/// a few ticks, each use waters its charge shape for the game's water and stamina cost, and aiming
+/// at water refills the can.
 /// </summary>
 internal sealed class FakeBotEnvironment : IBotEnvironment
 {
@@ -43,20 +49,20 @@ internal sealed class FakeBotEnvironment : IBotEnvironment
     public bool IsEventRunning { get; set; }
     public bool IsMenuOpen { get; set; }
     public int TimeOfDay { get; set; } = 900;
+
+    public bool IsRainingHere { get; set; }
     public int Ticks { get; set; }
     public Point PlayerTile { get; set; }
     public float Stamina { get; set; } = 270;
     public int WaterLeft { get; set; }
     public int WaterCapacity { get; set; }
+    public CanProfile Can { get; set; } = CanProfile.Basic;
     public bool IsAnimationComplete => true;
 
     /// <summary>Ticks each walk takes before arriving.</summary>
     public int WalkTicks { get; set; } = 2;
 
-    /// <summary>Stamina each watering costs.</summary>
-    public float StaminaPerWatering { get; set; } = 2;
-
-    /// <summary>Water each watering costs; above 1 the plan's refills come too late.</summary>
+    /// <summary>Multiplier on the water each use costs; above 1 the plan's refills come too late.</summary>
     public int WaterPerWatering { get; set; } = 1;
 
     /// <summary>When false, aiming at water does nothing (a refill that doesn't take).</summary>
@@ -67,7 +73,14 @@ internal sealed class FakeBotEnvironment : IBotEnvironment
 
     public HashSet<Point> Dry => _dry;
     public List<Point> Watered { get; } = new();
+    public List<Placement> Uses { get; } = new();
     public int Refills { get; private set; }
+
+    /// <summary>Ticks at which each charge level was reached, and the level.</summary>
+    public List<(int Tick, int Level)> Charges { get; } = new();
+
+    /// <summary>The level held right now; 0 when not charging.</summary>
+    public int ToolPower { get; private set; }
     public List<string> Messages { get; } = new();
     public List<bool> Halts { get; } = new();
 
@@ -104,9 +117,18 @@ internal sealed class FakeBotEnvironment : IBotEnvironment
         return MoveStatus.Arrived;
     }
 
-    public void Animate(Point target)
+    public void BeginCharge(Placement use) => ToolPower = 0;
+
+    public void ChargeTo(int level)
     {
-        if (_grid.GetOrQuery(target.X, target.Y).IsWaterSource)
+        ToolPower = level;
+        Charges.Add((Ticks, level));
+    }
+
+    public void Use(Placement use)
+    {
+        ToolPower = 0;
+        if (_grid.GetOrQuery(use.Aim.X, use.Aim.Y).IsWaterSource)
         {
             Refills++;
             if (RefillWorks)
@@ -117,15 +139,20 @@ internal sealed class FakeBotEnvironment : IBotEnvironment
         if (WaterLeft <= 0)
             return;
 
-        WaterLeft = Math.Max(0, WaterLeft - WaterPerWatering);
-        Stamina -= StaminaPerWatering;
-        if (_dry.Remove(target))
-            Watered.Add(target);
+        Uses.Add(use);
+        WaterLeft -= Can.WaterCost(use.Level) * WaterPerWatering;
+        Stamina -= Can.StaminaCost(use.Level);
+        foreach (var tile in use.Shape)
+        {
+            if (_dry.Remove(tile))
+                Watered.Add(tile);
+        }
     }
 
     public void Halt(bool restoreMovement)
     {
         _walkTarget = null;
+        ToolPower = 0;
         Halts.Add(restoreMovement);
     }
 

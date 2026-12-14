@@ -13,18 +13,13 @@ internal static class RoutePlanner
     private const int MaxImprovementPasses = 20;
 
     /// <summary>
-    /// Plan the stops for one group: its pre-chosen stand for a minimal cover group, otherwise the
-    /// shared cover over the group's crops in sweep order. Returns null if no crop can be reached.
+    /// Plan the stops for one group: the cover over the group's crops, in sweep order. Returns null
+    /// if no crop can be reached.
     /// </summary>
-    public static RouteSegment? PlanSegment(CropGroup group, ITileGrid grid, Func<Point, bool>? canStand = null)
+    /// <param name="cover">How to cover the crops; taps (<see cref="TapCover"/>) by default.</param>
+    public static RouteSegment? PlanSegment(CropGroup group, ITileGrid grid, Func<Point, bool>? canStand = null, CoverStrategy? cover = null)
     {
-        if (group.StandingCenter is Point center)
-        {
-            var action = new WateringAction(center, group.Tiles.Select(t => t.Position), WateringAction.ActionType.Water);
-            return new RouteSegment(new[] { action });
-        }
-
-        var stands = CoverPlanner.Cover(group.Tiles.Select(t => t.Position), grid, canStand);
+        var stands = (cover ?? TapCover.Instance).Cover(group.Tiles.Select(t => t.Position), grid, canStand);
         return stands.Count == 0 ? null : new RouteSegment(StandOrderer.Order(stands));
     }
 

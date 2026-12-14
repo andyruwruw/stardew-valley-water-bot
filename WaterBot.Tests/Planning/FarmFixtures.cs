@@ -109,10 +109,52 @@ internal static class FarmFixtures
 
     public static readonly FarmFixture LargeFarm = new("large-farm", BuildLargeFarm());
 
+    /// <summary>3-wide beds, 6 deep, between 1-tile paths: the layout charged 3x6 uses fit exactly.</summary>
+    public static readonly FarmFixture Beds = new("beds", new[]
+    {
+        "~~~~~~~~~~~~~~~~~~~",
+        "...................",
+        ".S.................",
+        "..CCC.CCC.CCC.CCC..",
+        "..CCC.CCC.CCC.CCC..",
+        "..CCC.CCC.CCC.CCC..",
+        "..CCC.CCC.CCC.CCC..",
+        "..CCC.CCC.CCC.CCC..",
+        "..CCC.CCC.CCC.CCC..",
+        "...................",
+    });
+
+    /// <summary>A field under sprinklers ('#') whose 3x3 areas are already watered, leaving 1-wide dry lines.</summary>
+    public static readonly FarmFixture SprinklerGaps = new("sprinkler-gaps", BuildSprinklerGaps());
+
     public static IEnumerable<FarmFixture> All => new[]
     {
         SmallField, TrellisRows, Checkerboard, PondSplit, WalledOff, WithBowls, LargeFarm,
     };
+
+    /// <summary>Every fixture, plus the layouts that matter for charged watering.</summary>
+    public static IEnumerable<FarmFixture> Charged => All.Concat(new[] { Beds, SprinklerGaps });
+
+    private static string[] BuildSprinklerGaps()
+    {
+        var rows = new List<string> { new('~', 20), new('.', 20), ".S" + new string('.', 18) };
+        for (int y = 3; y < 16; y++)
+        {
+            var row = new StringBuilder();
+            for (int x = 0; x < 20; x++)
+            {
+                int fx = x - 2, fy = y - 3;
+                bool inField = x >= 2 && x < 19;
+                bool line = fx % 4 == 0 || fy % 4 == 0;
+                bool sprinkler = fx % 4 == 2 && fy % 4 == 2;
+                row.Append(!inField ? '.' : sprinkler ? '#' : line ? 'C' : '.');
+            }
+            rows.Add(row.ToString());
+        }
+
+        rows.Add(new string('.', 20));
+        return rows.ToArray();
+    }
 
     private static string[] BuildCheckerboard()
     {

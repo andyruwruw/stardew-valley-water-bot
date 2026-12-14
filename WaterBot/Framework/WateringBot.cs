@@ -1,9 +1,12 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
 using StardewValley;
 using StardewValley.Buildings;
+using StardewValley.Enchantments;
 using StardewValley.TerrainFeatures;
 using StardewValley.Tools;
+using WaterBot.Framework.Models;
 
 namespace WaterBot.Framework;
 
@@ -15,14 +18,18 @@ namespace WaterBot.Framework;
 internal sealed class WateringBot : IBotEnvironment
 {
     private readonly IModHelper _helper;
+    private readonly ModConfig _config;
     private readonly FarmerMover _mover = new();
     private readonly TileGrid _grid = new();
     private readonly BotController _controller;
     private Farmer _farmer = null!;
+    private bool _showRoute;
+    private IReadOnlyList<WateringAction> _preview = Array.Empty<WateringAction>();
 
     public WateringBot(IModHelper helper, ModConfig config)
     {
         _helper = helper;
+        _config = config;
         _controller = new BotController(this, config);
     }
 
@@ -45,7 +52,29 @@ internal sealed class WateringBot : IBotEnvironment
     public void Start(Farmer farmer)
     {
         _farmer = farmer;
+        _preview = Array.Empty<WateringAction>();
         _controller.Start();
+    }
+
+    /// <summary>
+    /// Show or hide the route overlay. While the bot runs it shows the stops still ahead; otherwise
+    /// it shows the plan a start from the farmer's tile would make right now.
+    /// </summary>
+    public void ToggleRoute(Farmer farmer)
+    {
+        _showRoute = !_showRoute;
+        if (!_showRoute || IsActive)
+            return;
+
+        _farmer = farmer;
+        _preview = _controller.Preview();
+    }
+
+    /// <summary>Draw the route overlay, if shown.</summary>
+    public void DrawRoute(SpriteBatch batch)
+    {
+        if (_showRoute && _farmer != null)
+            RouteOverlay.Draw(batch, _farmer, IsActive ? _controller.RemainingRoute : _preview);
     }
 
     /// <summary>Stop in response to a user interrupt.</summary>
@@ -55,7 +84,11 @@ internal sealed class WateringBot : IBotEnvironment
     public void Update() => _controller.Update();
 
     /// <summary>Stop when the farmer changes location.</summary>
-    public void HandleWarped() => _controller.HandleWarped();
+    public void HandleWarped()
+    {
+        _preview = Array.Empty<WateringAction>();
+        _controller.HandleWarped();
+    }
 
     public bool IsWorldReady => Context.IsWorldReady;
 
@@ -66,6 +99,8 @@ internal sealed class WateringBot : IBotEnvironment
     public bool IsMenuOpen => Game1.activeClickableMenu != null;
 
     public int TimeOfDay => Game1.timeOfDay;
+
+    public bool IsRainingHere => _farmer.currentLocation.IsOutdoors && _farmer.currentLocation.IsRainingHere();
 
     public int Ticks => Game1.ticks;
 
@@ -81,6 +116,14 @@ internal sealed class WateringBot : IBotEnvironment
         WateringCan can => can.waterCanMax,
         _ => 0
     };
+
+    public CanProfile Can => _farmer.CurrentTool is WateringCan can
+        ? new CanProfile(
+            Math.Min(ChargeShapes.MaxLevel, can.UpgradeLevel + (can.hasEnchantmentOfType<ReachingToolEnchantment>() ? 1 : 0)),
+            can.IsBottomless,
+            can.IsEfficient,
+            _farmer.FarmingLevel)
+        : CanProfile.Basic;
 
     public WorldSnapshot Scan(bool includeBowls)
     {
@@ -109,12 +152,16 @@ internal sealed class WateringBot : IBotEnvironment
     public MoveStatus StartPath(Point target)
     {
         WateringAnimator.ResetFarmerState(_farmer);
-        return _mover.StartPath(_farmer, target, _farmer.currentLocation);
+        return _mover.StartPath(_farmer, target, _farmer.currentLocation, _config.RunWhileWatering);
     }
 
     public MoveStatus UpdateMovement() => _mover.Update();
 
-    public void Animate(Point target) => WateringAnimator.AnimateWatering(_farmer, target);
+    public void BeginCharge(Placement use) => WateringAnimator.BeginCharge(_farmer, use);
+
+    public void ChargeTo(int level) => WateringAnimator.ChargeTo(_farmer, level);
+
+    public void Use(Placement use) => WateringAnimator.Use(_farmer, use, new UseTiming(_config.WateringSpeed));
 
     public bool IsAnimationComplete => WateringAnimator.IsAnimationComplete(_farmer);
 

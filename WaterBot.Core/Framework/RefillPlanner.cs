@@ -5,15 +5,17 @@ namespace WaterBot.Framework;
 
 /// <summary>
 /// Places refill stops in a planned route around the can's capacity, instead of refilling
-/// wherever the can happens to run dry. Each watered target costs one unit of water.
+/// wherever the can happens to run dry. Each use costs its charge level plus one water, and a use
+/// is never split, so a refill falls between uses.
 /// </summary>
 internal static class RefillPlanner
 {
     /// <summary>
     /// Insert refill stops so the can never runs dry. Before each refill, the planner looks at every
-    /// point between targets in the last quarter of what the current water covers (a wider window refills too early and adds refills on large farms), and picks the point
-    /// and source that add the least walking. A refill may fall between two targets of one stand;
-    /// the stand is then split around it and the farmer walks back to finish.
+    /// point between uses in the last quarter can of what the current water covers (a wider window
+    /// refills too early and adds refills on large farms), and picks the point and source that add
+    /// the least walking. A refill may fall between two uses of one stand; the stand is then split
+    /// around it and the farmer walks back to finish.
     /// </summary>
     /// <param name="stops">The water stops, in walking order.</param>
     /// <param name="start">The farmer's tile.</param>
@@ -29,14 +31,19 @@ internal static class RefillPlanner
         IReadOnlyList<WaterSource> sources,
         WalkDistances distances)
     {
-        var units = new List<(int Stop, int Target)>();
+        var units = new List<(int Stop, int Use)>();
+        var used = new List<int> { 0 };
         for (int s = 0; s < stops.Count; s++)
         {
-            for (int t = 0; t < stops[s].Targets.Count; t++)
-                units.Add((s, t));
+            for (int u = 0; u < stops[s].Uses.Count; u++)
+            {
+                units.Add((s, u));
+                used.Add(used[^1] + stops[s].Uses[u].Water);
+            }
         }
 
-        if (units.Count <= waterLeft || capacity <= 0 || sources.Count == 0)
+        int total = used[^1];
+        if (total <= waterLeft || capacity <= 0 || sources.Count == 0)
             return stops.ToList();
 
         var refills = new Dictionary<int, WaterSource>();
@@ -44,10 +51,17 @@ internal static class RefillPlanner
         int available = Math.Max(0, waterLeft);
         int window = Math.Max(1, capacity / 4);
 
-        while (units.Count - position > available)
+        while (total - used[position] > available)
         {
-            int latest = position + available;
-            int earliest = Math.Max(position, latest - window);
+            int latest = position;
+            while (latest < units.Count && used[latest + 1] - used[position] <= available)
+                latest++;
+
+            int earliest = position;
+            while (earliest < latest && used[earliest] - used[position] < available - window)
+                earliest++;
+            if (refills.ContainsKey(position))
+                earliest = Math.Max(earliest, Math.Min(position + 1, latest));
 
             int bestBoundary = latest;
             var bestSource = sources[0];
@@ -64,21 +78,27 @@ internal static class RefillPlanner
                 }
             }
 
+            if (refills.ContainsKey(bestBoundary))
+            {
+                Logger.Warn("RefillPlanner: a single use needs more water than the can holds.");
+                break;
+            }
+
             refills[bestBoundary] = bestSource;
             position = bestBoundary;
             available = capacity;
         }
 
-        Logger.Debug($"RefillPlanner: planned {refills.Count} refills for {units.Count} targets.");
+        Logger.Debug($"RefillPlanner: planned {refills.Count} refills for {total} water over {units.Count} uses.");
         return Build(stops, refills);
     }
 
     /// <summary>Where the farmer is just before unit <paramref name="boundary"/> and where they go next.</summary>
-    private static (Point From, Point To) Endpoints(IReadOnlyList<WateringAction> stops, List<(int Stop, int Target)> units, int boundary, Point start)
+    private static (Point From, Point To) Endpoints(IReadOnlyList<WateringAction> stops, List<(int Stop, int Use)> units, int boundary, Point start)
     {
-        var (stop, target) = units[boundary];
+        var (stop, use) = units[boundary];
         var to = stops[stop].StandPosition;
-        if (target > 0)
+        if (use > 0)
             return (to, to);
 
         return (stop == 0 ? start : stops[stop - 1].StandPosition, to);
@@ -93,18 +113,18 @@ internal static class RefillPlanner
         foreach (var stop in stops)
         {
             int sliceStart = 0;
-            for (int t = 0; t < stop.Targets.Count; t++, unit++)
+            for (int u = 0; u < stop.Uses.Count; u++, unit++)
             {
                 if (!refills.TryGetValue(unit, out var source))
                     continue;
 
-                if (t > sliceStart)
-                    result.Add(stop.Slice(sliceStart, t - sliceStart));
+                if (u > sliceStart)
+                    result.Add(stop.Slice(sliceStart, u - sliceStart));
                 result.Add(source.ToAction());
-                sliceStart = t;
+                sliceStart = u;
             }
 
-            result.Add(sliceStart == 0 ? stop : stop.Slice(sliceStart, stop.Targets.Count - sliceStart));
+            result.Add(sliceStart == 0 ? stop : stop.Slice(sliceStart, stop.Uses.Count - sliceStart));
         }
 
         return result;

@@ -31,6 +31,8 @@ internal sealed class BotController
         Advancing,
         /// <summary>Walking toward a stop, a refill, or home.</summary>
         Walking,
+        /// <summary>Holding the can at a stand while the charge builds.</summary>
+        Charging,
         /// <summary>Watering animation playing at a stand.</summary>
         WaitingForAnimation,
         /// <summary>Refill animation playing at a water source.</summary>
@@ -50,7 +52,11 @@ internal sealed class BotController
     private IReadOnlyList<WateringAction> _route = Array.Empty<WateringAction>();
     private ITileGrid? _grid;
     private int _stopIndex;
-    private int _targetIndex;
+    private int _useIndex;
+    private Placement? _charging;
+    private int _chargeLevel;
+    private int _nextChargeTick;
+    private UseTiming _timing = UseTiming.Vanilla;
     private WateringAction? _detour;
     private Point _startTile;
     private int _startTick;
@@ -75,6 +81,12 @@ internal sealed class BotController
 
     /// <summary>The current planned route.</summary>
     public IReadOnlyList<WateringAction> Route => _route;
+
+    /// <summary>The stops still ahead, starting with the one being walked to or worked.</summary>
+    public IEnumerable<WateringAction> RemainingRoute => IsActive ? _route.Skip(_stopIndex) : Array.Empty<WateringAction>();
+
+    /// <summary>Plan from the farmer's tile as <see cref="Start"/> would, without starting.</summary>
+    public IReadOnlyList<WateringAction> Preview() => IsActive ? _route : Plan(_env.Scan(_options.WaterPetBowl), returnTo: null, Timing()).Stops;
 
     /// <summary>Plan from the farmer's tile and start. Does nothing if nothing needs water.</summary>
     public void Start()
@@ -120,6 +132,11 @@ internal sealed class BotController
                     OnPathFailed();
                 break;
 
+            case BotState.Charging:
+                if (_env.Ticks >= _nextChargeTick)
+                    StepCharge();
+                break;
+
             case BotState.WaitingForAnimation:
                 if (_env.IsAnimationComplete)
                     ProcessStop();
@@ -140,16 +157,8 @@ internal sealed class BotController
     {
         var world = _env.Scan(_options.WaterPetBowl);
         _grid = world.Grid;
-
-        var plan = WateringPlanner.Plan(new PlanRequest(
-            _env.PlayerTile,
-            world.Grid,
-            world.Crops,
-            world.Bowls,
-            _options.UseSmallGrouping,
-            _env.WaterLeft,
-            _env.WaterCapacity,
-            _options.ReturnToStart ? _startTile : null));
+        _timing = Timing();
+        var plan = Plan(world, _options.ReturnToStart ? _startTile : null, _timing);
 
         int unreachable = plan.Reachability.UnreachableCrops.Count;
         if (!resumed && unreachable > 0)
@@ -158,12 +167,14 @@ internal sealed class BotController
         if (!resumed && plan.IsEmpty)
         {
             Logger.Debug("WateringBot: nothing needs watering.");
+            if (unreachable == 0)
+                _env.ShowMessage(_env.IsRainingHere ? "process.rain" : "process.nothing", MessageKind.Info);
             return;
         }
 
         _route = plan.Stops;
         _stopIndex = 0;
-        _targetIndex = 0;
+        _useIndex = 0;
         _detour = null;
         _state = BotState.Advancing;
 
@@ -174,6 +185,24 @@ internal sealed class BotController
             _env.ShowMessage("process.start", MessageKind.Info);
             Logger.Info("WateringBot: started.");
         }
+    }
+
+    private UseTiming Timing() => new(_options.WateringSpeed, _options.RunWhileWatering);
+
+    private RoutePlan Plan(WorldSnapshot world, Point? returnTo, UseTiming timing)
+    {
+        int maxLevel = _options.UseChargedWatering ? Math.Min(_env.Can.MaxLevel, _options.MaxChargeLevel) : 0;
+        return WateringPlanner.Plan(new PlanRequest(
+            _env.PlayerTile,
+            world.Grid,
+            world.Crops,
+            world.Bowls,
+            _options.UseSmallGrouping,
+            _env.WaterLeft,
+            _env.WaterCapacity,
+            returnTo,
+            maxLevel,
+            timing));
     }
 
     private bool StoppedBySafetyCheck()
@@ -236,9 +265,9 @@ internal sealed class BotController
         if (stop.Type == WateringAction.ActionType.Refill)
             return _env.WaterLeft >= _env.WaterCapacity;
 
-        for (int i = _targetIndex; i < stop.Targets.Count; i++)
+        for (int i = _useIndex; i < stop.Uses.Count; i++)
         {
-            if (_env.TargetNeedsWater(stop.Targets[i]))
+            if (stop.Uses[i].Tiles.Any(_env.TargetNeedsWater))
                 return false;
         }
 
@@ -283,51 +312,91 @@ internal sealed class BotController
 
     private void Refill(WateringAction refill)
     {
-        _env.Animate(refill.Targets[0]);
+        _env.Use(refill.Uses[0]);
         _state = BotState.WaitingAfterRefill;
     }
 
-    /// <summary>Water the next target at the current stand that still needs it, or move on.</summary>
+    /// <summary>
+    /// Make the next use at the current stand that still has dry targets, lowered to the cheapest
+    /// level that waters what is left, or move on.
+    /// </summary>
     private void ProcessStop()
     {
         var stop = _route[_stopIndex];
 
-        while (_targetIndex < stop.Targets.Count)
+        while (_useIndex < stop.Uses.Count)
         {
-            var target = stop.Targets[_targetIndex];
-            if (!_env.TargetNeedsWater(target))
+            var planned = stop.Uses[_useIndex];
+            var dry = planned.Tiles.Where(_env.TargetNeedsWater).ToList();
+            if (dry.Count == 0)
             {
-                Logger.Trace($"WateringBot: skipping ({target.X},{target.Y}), no longer needs water.");
-                _targetIndex++;
+                Logger.Trace($"WateringBot: skipping {planned}, no longer needs water.");
+                _useIndex++;
                 continue;
             }
 
-            if (_env.Stamina <= _options.MinStaminaReserve)
+            var use = planned.Downgrade(dry);
+            var can = _env.Can;
+            if (_env.Stamina - can.StaminaCost(use.Level) < _options.MinStaminaReserve)
             {
                 StopInternal("WateringBot: exhausted.", "process.exhausted");
                 return;
             }
 
-            if (_env.WaterLeft <= 0)
+            if (_env.WaterLeft < can.WaterCost(use.Level))
             {
                 Logger.Debug("WateringBot: can ran dry before a planned refill.");
                 StartDetourRefill();
                 return;
             }
 
-            _targetIndex++;
-            _env.Animate(target);
-            _state = BotState.WaitingForAnimation;
+            _useIndex++;
+            BeginUse(use);
             return;
         }
 
         NextStop();
     }
 
+    private void BeginUse(Placement use)
+    {
+        if (use.Level == 0)
+        {
+            Release(use);
+            return;
+        }
+
+        _env.BeginCharge(use);
+        _charging = use;
+        _chargeLevel = 0;
+        _nextChargeTick = _env.Ticks + _timing.ChargeTicksPerLevel;
+        _state = BotState.Charging;
+    }
+
+    private void StepCharge()
+    {
+        var use = _charging!;
+        _env.ChargeTo(++_chargeLevel);
+        if (_chargeLevel < use.Level)
+        {
+            _nextChargeTick += _timing.ChargeTicksPerLevel;
+            return;
+        }
+
+        _charging = null;
+        Release(use);
+    }
+
+    private void Release(Placement use)
+    {
+        _env.Use(use);
+        _state = BotState.WaitingForAnimation;
+    }
+
     private void NextStop()
     {
         _stopIndex++;
-        _targetIndex = 0;
+        _useIndex = 0;
         _state = BotState.Advancing;
     }
 
@@ -410,6 +479,7 @@ internal sealed class BotController
     {
         _state = BotState.Idle;
         _detour = null;
+        _charging = null;
         _env.Halt(restoreMovement);
 
         if (hudKey != null)

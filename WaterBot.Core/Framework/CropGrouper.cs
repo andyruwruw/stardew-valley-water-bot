@@ -4,7 +4,7 @@ using WaterBot.Framework.Models;
 namespace WaterBot.Framework;
 
 /// <summary>
-/// Groups crop tiles into clusters, either by proximity or one group per cover stand.
+/// Groups crop tiles into clusters by proximity.
 /// All methods are stateless.
 /// </summary>
 internal static class CropGrouper
@@ -54,24 +54,6 @@ internal static class CropGrouper
         }
 
         Logger.Debug($"CropGrouper: adjacency grouping produced {groups.Count} groups from {cropTiles.Count} crop tiles.");
-        return groups;
-    }
-
-    /// <summary>
-    /// One group per stand of the shared greedy cover (<see cref="CoverPlanner"/>), so the route
-    /// orders individual stands across the whole farm. Crops with no valid stand are left out.
-    /// </summary>
-    public static List<CropGroup> GroupByMinimalCover(IReadOnlyList<TileInfo> cropTiles, ITileGrid grid, Func<Point, bool>? canStand = null)
-    {
-        var byPosition = new Dictionary<Point, TileInfo>();
-        foreach (var tile in cropTiles)
-            byPosition.TryAdd(tile.Position, tile);
-
-        var groups = CoverPlanner.Cover(byPosition.Keys, grid, canStand)
-            .Select(stand => new CropGroup(stand.Targets.Select(p => byPosition[p]).ToList(), stand.StandPosition))
-            .ToList();
-
-        Logger.Debug($"CropGrouper: minimal cover produced {groups.Count} groups from {cropTiles.Count} crop tiles.");
         return groups;
     }
 

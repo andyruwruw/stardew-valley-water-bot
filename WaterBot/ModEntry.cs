@@ -40,6 +40,7 @@ public class ModEntry : Mod
         helper.Events.Input.ButtonPressed += OnButtonPressed;
         helper.Events.GameLoop.UpdateTicked += (_, _) => _bots.Value.Update();
         helper.Events.Player.Warped += OnWarped;
+        helper.Events.Display.RenderedWorld += (_, e) => _bots.Value.DrawRoute(e.SpriteBatch);
         helper.Events.GameLoop.GameLaunched += (_, _) => new ConfigMenu(helper, ModManifest, _config).Register();
     }
 
@@ -74,6 +75,13 @@ public class ModEntry : Mod
             return;
 
         var bot = _bots.Value;
+
+        if (_config.PreviewKey.JustPressed() && (bot.IsActive || (Context.IsPlayerFree && Game1.player.CurrentTool is WateringCan)))
+        {
+            Helper.Input.SuppressActiveKeybinds(_config.PreviewKey);
+            bot.ToggleRoute(Game1.player);
+            return;
+        }
 
         if (bot.IsActive)
         {

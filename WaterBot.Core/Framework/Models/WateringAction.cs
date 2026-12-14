@@ -3,8 +3,8 @@ using Microsoft.Xna.Framework;
 namespace WaterBot.Framework.Models;
 
 /// <summary>
-/// One planned stop: where to stand and which tiles to water or refill from there.
-/// Read-only; the bot controller tracks its own progress through the targets.
+/// One planned stop: where to stand and the watering can uses to make from there, in order.
+/// Read-only; the bot controller tracks its own progress through the uses.
 /// </summary>
 internal sealed class WateringAction
 {
@@ -21,18 +21,31 @@ internal sealed class WateringAction
     /// <summary>The type of action (water crops or refill can).</summary>
     public ActionType Type { get; }
 
-    /// <summary>Target tiles to act on, in order.</summary>
+    /// <summary>The watering can uses at this stand, in order.</summary>
+    public IReadOnlyList<Placement> Uses { get; }
+
+    /// <summary>Every planned target, in use order.</summary>
     public IReadOnlyList<Point> Targets { get; }
 
+    /// <summary>A stop of single-tile taps, one per target.</summary>
     public WateringAction(Point standPosition, IEnumerable<Point> targets, ActionType type)
+        : this(standPosition, targets.Select(target => Placement.Tap(standPosition, target)), type)
+    {
+    }
+
+    public WateringAction(Point standPosition, IEnumerable<Placement> uses, ActionType type)
     {
         StandPosition = standPosition;
         Type = type;
-        Targets = targets.ToArray();
+        Uses = uses.ToArray();
+        Targets = Uses.SelectMany(use => use.Tiles).ToArray();
     }
 
-    /// <summary>A copy of this action limited to a range of its targets, used to split a stand around a refill.</summary>
-    public WateringAction Slice(int start, int count) => new(StandPosition, Targets.Skip(start).Take(count), Type);
+    /// <summary>Water the uses take from a can that isn't bottomless.</summary>
+    public int Water => Uses.Sum(use => use.Water);
+
+    /// <summary>A copy of this action limited to a range of its uses, used to split a stand around a refill.</summary>
+    public WateringAction Slice(int start, int count) => new(StandPosition, Uses.Skip(start).Take(count), Type);
 
     public override string ToString() => $"{Type} at ({StandPosition.X},{StandPosition.Y}) x{Targets.Count}";
 }

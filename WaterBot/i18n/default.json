@@ -8,6 +8,8 @@
   "process.menu": "Stopped Watering, Menu Opened",
   "process.late": "Too Late to Keep Watering",
   "process.unreachable": "{{count}} Crops Out of Reach",
+  "process.nothing": "Nothing Needs Watering",
+  "process.rain": "The Rain Has Watered Everything",
   "config.use_small_grouping.name": "Use small grouping",
   "config.use_small_grouping.desc": "Plan each standing spot on its own instead of field by field. Can be shorter on scattered crops",
   "config.refill_on_finish.name": "Refill on finish",
@@ -23,5 +25,15 @@
   "config.start_key.name": "Start key",
   "config.start_key.desc": "Start watering without right-clicking a crop (hold the watering can). Unbound by default",
   "config.min_stamina_reserve.name": "Stamina reserve",
-  "config.min_stamina_reserve.desc": "Stop watering when stamina falls to this value"
+  "config.min_stamina_reserve.desc": "Stop watering before a use would leave stamina below this value",
+  "config.use_charged_watering.name": "Charged watering",
+  "config.use_charged_watering.desc": "With an upgraded can, charge it to water whole areas at once. Saves water, stamina, and walking",
+  "config.max_charge_level.name": "Max charge level",
+  "config.max_charge_level.desc": "Highest charge level to use, up to what the can allows (1: 1x3, 2: 1x5, 3: 3x3, 4: 3x6, 5: 5x5 with Reaching)",
+  "config.watering_speed.name": "Watering speed",
+  "config.watering_speed.desc": "Speed of charging and the watering animation. 100% takes as long as watering by hand; walking speed never changes",
+  "config.run_while_watering.name": "Run between stops",
+  "config.run_while_watering.desc": "Run instead of walk between stops. The route is planned for whichever you pick",
+  "config.preview_key.name": "Preview key",
+  "config.preview_key.desc": "Show or hide the planned route on the map: standing spots, the tiles each use waters, and refill stops. Unbound by default"
 }

@@ -8,7 +8,7 @@ namespace WaterBot.Framework;
 /// <param name="Start">The farmer's tile.</param>
 /// <param name="Grid">The location's tiles.</param>
 /// <param name="Crops">Crops that need water.</param>
-/// <param name="Bowls">Unwatered pet bowls, each as its occupied tiles; empty to skip bowls.</param>
+/// <param name="Bowls">Unwatered pet bowls, each as the tiles that fill it; empty to skip bowls.</param>
 /// <param name="UseSmallGrouping">One group per cover stand instead of proximity groups.</param>
 /// <param name="WaterLeft">Water in the can now.</param>
 /// <param name="Capacity">A full can; <see cref="int.MaxValue"/> for a can that never runs out.</param>

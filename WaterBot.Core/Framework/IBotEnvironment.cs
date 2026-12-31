@@ -27,7 +27,7 @@ internal enum MessageKind
 /// <summary>What the bot sees of the farmer's location when it plans.</summary>
 /// <param name="Grid">The location's tiles.</param>
 /// <param name="Crops">Crops (ground and garden pots) that need water.</param>
-/// <param name="Bowls">Unwatered pet bowls, each as its occupied tiles.</param>
+/// <param name="Bowls">Unwatered pet bowls, each as the tiles that fill it.</param>
 internal sealed record WorldSnapshot(ITileGrid Grid, IReadOnlyList<TileInfo> Crops, IReadOnlyList<IReadOnlyCollection<Point>> Bowls);
 
 /// <summary>

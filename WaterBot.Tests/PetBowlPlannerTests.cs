@@ -60,6 +60,20 @@ public class PetBowlPlannerTests
     }
 
     [Fact]
+    public void InsertIntoRoute_TargetsTheFillableTile_EvenWhenAnotherBowlTileIsCloser()
+    {
+        // A 2x2 bowl that only fills from its top right tile, approached from the bottom left
+        var grid = MockTileGrid.FromRows(new[] { "....", ".##.", ".##.", "...." });
+        var fillable = new Point(2, 1);
+
+        var route = PetBowlPlanner.InsertIntoRoute(new List<WateringAction>(), new[] { new[] { fillable } }, new Point(0, 3), end: null, grid, canStand: null, new WalkDistances(grid));
+
+        var stop = Assert.Single(route);
+        Assert.Equal(fillable, Assert.Single(stop.Targets));
+        Assert.Contains(stop.StandPosition, new[] { new Point(2, 0), new Point(3, 1) });
+    }
+
+    [Fact]
     public void InsertIntoRoute_PutsBowlWhereItAddsLeastWalking()
     {
         // Bowl P sits next to the first stop, so it belongs at the start, not after the far stop

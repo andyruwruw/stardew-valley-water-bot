@@ -22,6 +22,8 @@ Unlike other mods, watering your crops will still cost you the same amount of ti
 
 When you **right-click** a not fully grown plant with your **Watering Can**, the bot will take control of your character, **watering all your crops** and **refilling the water** can at the nearest water source whenever necessary.
 
+With an **upgraded can**, the bot charges it to water whole lines and areas at once, just like you would.
+
 You can also bind a **start key** in the config to start the bot without clicking a crop. It fills **pet bowls** along the way and can **walk you back** to where you started.
 
 **Press any button** at any point to stop the bot. The bot will automatically stop if you have low stamina.
@@ -30,9 +32,10 @@ You can also bind a **start key** in the config to start the bot without clickin
 
 - [Install](#install)
 - [How to Use](#how-to-use)
+- [Configuration](#configuration)
 - [Implementation](#implementation)
   1. [Trigger](#1-trigger)
-  2. [Loading the Player's Farm](##2-loading-the-players-farm)
+  2. [Loading the Player's Farm](#2-loading-the-players-farm)
   3. [Find Grouped Crops](#3-find-grouped-crops)
   4. [Where to Stand](#4-where-to-stand)
   5. [The Traveling Water Man](#5-the-traveling-water-man)
@@ -52,7 +55,7 @@ Good morning!
 
 Time to water your crops.
 
-Pull out your **Watering Can**, and **left-click** on any of your beautiful crops as if you were watering them.
+Pull out your **Watering Can**, and **right-click** on any of your beautiful crops as if you were watering them.
 
 By a miracle of love for your budding crops, you're carried away into watering the rest of them without pushing so much as a button.
 
@@ -65,6 +68,26 @@ Want to see what you're in for? Bind the **Preview key** in the config menu and 
 You run between stops by default. Prefer a stroll? Turn off **Run between stops**, and the route is planned for walking pace (which favors bigger charged shapes, since every step costs more).
 
 Don't worry, you won't knock yourself out from watering, you will stop before you run out of stamina
+
+# Configuration
+
+Change these in game with [Generic Mod Config Menu](https://www.nexusmods.com/stardewvalley/mods/5098), or in `config.json` after running the game once.
+
+| Option | Default | What it does |
+|---|---|---|
+| Use small grouping | Off | Plan each standing spot on its own instead of field by field. Can be shorter on scattered crops. |
+| Refill on finish | Off | Top up the watering can after finishing. |
+| Refill if lower | 95 | Only top up if the can is below this percentage. |
+| Redo path on refill | Off | Plan the route again after every refill instead of resuming it. |
+| Water pet bowl | On | Fill empty pet bowls along the way. |
+| Return to start | Off | Walk back to where you started once done. |
+| Start key | Unbound | Start without right-clicking a crop (hold the watering can). |
+| Preview key | Unbound | Show or hide the planned route on the map. |
+| Stamina reserve | 2 | Stop before a use would leave your stamina below this. |
+| Charged watering | On | Charge an upgraded can to water whole areas at once. |
+| Max charge level | 5 | Highest charge level to use, up to what your can allows. |
+| Watering speed | 100% | Speed of charging and the watering animation, up to 1000%. Walking speed never changes. |
+| Run between stops | On | Run instead of walk between stops. |
 
 # Implementation
 
